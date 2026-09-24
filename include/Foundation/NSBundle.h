@@ -21,7 +21,7 @@ typedef struct __CFBundle *CFBundleRef;
     Class _principalClass;
 }
 
-@property (class, readonly, retain) NSBundle *mainBundle;
+@property (class, readonly, retain, nonnull) NSBundle *mainBundle;
 + (NSBundle *)bundleWithPath:(NSString *)path;
 + (NSBundle *)bundleWithURL:(NSURL *)url;
 + (NSBundle *)bundleForClass:(Class)aClass;
@@ -74,7 +74,7 @@ typedef struct __CFBundle *CFBundleRef;
 - (Class)classNamed:(NSString *)className;
 - (Class)principalClass;
 - (NSArray *)localizations;
-- (NSArray *)preferredLocalizations;
+@property (readonly, copy, nonnull) NSArray<NSString *> *preferredLocalizations;
 - (NSString *)developmentLocalization;
 + (NSArray *)preferredLocalizationsFromArray:(NSArray *)localizationsArray;
 + (NSArray *)preferredLocalizationsFromArray:(NSArray *)localizationsArray forPreferences:(NSArray *)preferencesArray;

@@ -106,7 +106,7 @@ FOUNDATION_EXPORT NSString * const NSFileSystemFreeNodes;
     } _flags;
 }
 
-@property (class, readonly, retain) NSFileManager *defaultManager;
+@property (class, readonly, retain, nonnull) NSFileManager *defaultManager;
 - (NSArray *)mountedVolumeURLsIncludingResourceValuesForKeys:(NSArray *)propertyKeys options:(NSVolumeEnumerationOptions)options;
 - (NSArray *)contentsOfDirectoryAtURL:(NSURL *)url includingPropertiesForKeys:(NSArray *)keys options:(NSDirectoryEnumerationOptions)mask error:(NSError **)error;
 - (NSArray *)URLsForDirectory:(NSSearchPathDirectory)directory inDomains:(NSSearchPathDomainMask)domainMask;

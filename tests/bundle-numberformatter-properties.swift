@@ -14,3 +14,13 @@ func fractionDigits() -> NumberFormatter {
     formatter.maximumFractionDigits = 3
     return formatter
 }
+
+func standardFoundationValues() -> String? {
+    let manager: FileManager = .default
+    let defaults: UserDefaults = .standard
+    let bundle: Bundle = .main
+    _ = manager
+    _ = defaults
+    let localizations: [String] = bundle.preferredLocalizations
+    return localizations.first
+}
