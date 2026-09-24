@@ -40,7 +40,7 @@
 - (long long)longLongValue;
 - (unsigned long long)unsignedLongLongValue;
 - (float)floatValue;
-- (double)doubleValue;
+@property (readonly) double doubleValue;
 - (BOOL)boolValue;
 - (NSInteger)integerValue;
 - (NSUInteger)unsignedIntegerValue;

@@ -24,3 +24,7 @@ func standardFoundationValues() -> String? {
     let localizations: [String] = bundle.preferredLocalizations
     return localizations.first
 }
+
+func numberValue(_ number: NSNumber) -> Double {
+    number.doubleValue
+}
