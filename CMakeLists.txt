@@ -244,7 +244,6 @@ set(foundation_sources
 	src/NSCallBacks.m
 
 	src/NSSpellServer.m
-	src/NSSpellEngine.m
 	src/NSFileWrapper.m
 	src/NSAppleEventDescriptor.m
 
