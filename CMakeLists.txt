@@ -47,6 +47,7 @@ set(foundation_sources
 	src/NSBundle.m
 	src/NSByteCountFormatter.m
 	src/NSCalendar.m
+	src/NSCharacterSet.m
 	src/NSCheapMutableString.m
 	src/NSClassDescription.m
 	src/NSCoder.m
@@ -71,6 +72,7 @@ set(foundation_sources
 	src/NSDistributedNotificationCenter.m
 	src/NSEnergyFormatter.m
 	src/NSEqualityPredicateOperator.m
+	src/NSError.m
 	src/NSException.m
 	src/NSExpression.m
 	src/NSExternals.m
@@ -176,6 +178,7 @@ set(foundation_sources
 	src/_NSPredicateUtilities.m
 	src/NSProcessInfo.m
 	src/NSProgress.m
+	src/NSPropertyList.m
 	src/NSProxy.m
 	src/NSRange.m
 	src/NSRangeEntries.m
