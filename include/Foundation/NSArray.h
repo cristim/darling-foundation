@@ -2,6 +2,7 @@
 #import <Foundation/NSEnumerator.h>
 #import <Foundation/NSRange.h>
 #import <Foundation/NSObjCRuntime.h>
+#import <Foundation/NSOrderedCollectionDifference.h>
 
 typedef NS_OPTIONS(NSUInteger, NSBinarySearchingOptions) {
     NSBinarySearchingFirstEqual     = (1UL << 8),
@@ -141,5 +142,20 @@ typedef NS_OPTIONS(NSUInteger, NSBinarySearchingOptions) {
 + (NSMutableArray<ObjectType> *)arrayWithContentsOfURL:(NSURL *)url;
 - (NSMutableArray<ObjectType> *)initWithContentsOfFile:(NSString *)path;
 - (NSMutableArray<ObjectType> *)initWithContentsOfURL:(NSURL *)url;
+
+@end
+
+@interface NSArray<ObjectType> (NSArrayDiffing)
+
+- (NSOrderedCollectionDifference<ObjectType> *)differenceFromArray:(NSArray<ObjectType> *)other withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options usingEquivalenceTest:(BOOL (NS_NOESCAPE ^)(ObjectType obj1, ObjectType obj2))block;
+- (NSOrderedCollectionDifference<ObjectType> *)differenceFromArray:(NSArray<ObjectType> *)other withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options;
+- (NSOrderedCollectionDifference<ObjectType> *)differenceFromArray:(NSArray<ObjectType> *)other;
+- (nullable NSArray<ObjectType> *)arrayByApplyingDifference:(NSOrderedCollectionDifference<ObjectType> *)difference;
+
+@end
+
+@interface NSMutableArray<ObjectType> (NSMutableArrayDiffing)
+
+- (void)applyDifference:(NSOrderedCollectionDifference<ObjectType> *)difference;
 
 @end
