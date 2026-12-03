@@ -295,6 +295,7 @@ set(foundation_sources
 	src/NSSecureUnarchiveFromDataTransformer.m
 	src/NSKeyValueSharedObservers.m
 	src/NSAttributedStringMarkdown.m
+	src/NSAttributedStringMarkdownInline.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
