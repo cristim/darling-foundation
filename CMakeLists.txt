@@ -293,6 +293,7 @@ set(foundation_sources
 	src/NSFileVersion.m
 	src/NSMessagePortNameServer.m
 	src/NSSecureUnarchiveFromDataTransformer.m
+	src/NSKeyValueSharedObservers.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
