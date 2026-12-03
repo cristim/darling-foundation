@@ -298,6 +298,7 @@ set(foundation_sources
 	src/NSAttributedStringMarkdownInline.m
 	src/NSAttributedStringMarkdownBlocks.m
 	src/NSBundleResourceRequest.m
+	src/NSGeometryAlignment.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
