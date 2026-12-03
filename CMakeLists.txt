@@ -294,6 +294,7 @@ set(foundation_sources
 	src/NSMessagePortNameServer.m
 	src/NSSecureUnarchiveFromDataTransformer.m
 	src/NSKeyValueSharedObservers.m
+	src/NSAttributedStringMarkdown.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
