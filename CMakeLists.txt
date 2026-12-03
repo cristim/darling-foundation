@@ -32,6 +32,9 @@ add_definitions(
 set(foundation_sources
 	src/_DebugUtils.m
 	src/NSAppleScript.m
+	src/NSBaseCompletions.m
+	src/NSStringCompletions.m
+	src/NSObjectCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m
@@ -216,7 +219,15 @@ set(foundation_sources
 	src/NSUserDefaults.m
 	src/NSURLComponents.m
 	src/NSURLError.m
-	# src/NSURLHandle.m # deprecated since 10.4, from GNUstep
+	src/NSURLHandle.m
+	src/NSPrivateFoundationFunctions.m
+	src/NSGeometryAlignment.m
+	src/NSBundleResourceRequest.m
+	src/NSAttributedStringMarkdown.m
+	src/NSKeyValueSharedObservers.m
+	src/NSSecureUnarchiveFromDataTransformer.m
+	src/NSMessagePortNameServer.m
+	src/NSFileVersion.m
 	src/NSStreamConstants.m
 	src/NSURL.m
 	src/NSUUID.m
@@ -290,6 +301,11 @@ set(foundation_sources
 	src/NSUnitDimensions.m
 	src/NSDeprecatedKeyValueCoding.m
 	src/NSCFType.m
+	src/NSOrderedCollectionDifference.m
+	src/NSMorphology.m
+	src/NSListFormatter.m
+	src/NSRelativeDateTimeFormatter.m
+	src/NSPersonNameComponentsFormatter.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC

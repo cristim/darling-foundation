@@ -301,3 +301,28 @@ FOUNDATION_EXPORT NSStringTransform const NSStringTransformStripDiacritics;
 #else
 extern void *_NSConstantStringClassReference;
 #endif
+
+@interface NSString (NSStringValidatedFormat)
+- (instancetype)initWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers error:(NSError **)error, ... NS_FORMAT_FUNCTION(2, 4);
+- (instancetype)initWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers locale:(id)locale error:(NSError **)error, ... NS_FORMAT_FUNCTION(2, 5);
+- (instancetype)initWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers arguments:(va_list)argList error:(NSError **)error NS_FORMAT_FUNCTION(2, 0);
+- (instancetype)initWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers locale:(id)locale arguments:(va_list)argList error:(NSError **)error NS_FORMAT_FUNCTION(2, 0);
++ (instancetype)stringWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers error:(NSError **)error, ... NS_FORMAT_FUNCTION(2, 4);
++ (instancetype)localizedStringWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers error:(NSError **)error, ... NS_FORMAT_FUNCTION(2, 4);
+@end
+
+@interface NSString (NSStringVariableWidth)
+- (NSString *)variantFittingPresentationWidth:(NSInteger)width;
+@end
+
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionSuggestedEncodingsKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionDisallowedEncodingsKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionUseOnlySuggestedEncodingsKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionAllowLossyKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionFromWindowsKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionLossySubstitutionKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionLikelyLanguageKey;
+
+@interface NSString (NSStringEncodingDetection)
++ (NSStringEncoding)stringEncodingForData:(NSData *)data encodingOptions:(NSDictionary *)opts convertedString:(NSString **)string usedLossyConversion:(BOOL *)usedLossyConversion;
+@end

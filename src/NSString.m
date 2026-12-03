@@ -1960,66 +1960,37 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
     // Documentation claims that this only supports NSLiteralSearch and NSCaseInsensitiveSearch however
     // experementation shows that this does support NSDiacriticInsensitiveSearch, other options seem
     // to be either nonsenical or no-op'd into NSLiteral searches
-    NSUInteger len1 = [self length];
-    NSUInteger len2 = [str length];
-    if (len1 == 0 || len2 == 0)
+    NSUInteger limit = MIN([self length], [str length]);
+    NSUInteger common = 0;
+    while (common < limit)
     {
-        return @"";
-    }
-    NSUInteger haystack = MIN(len1, len2);
-    NSUInteger needle = 0;
-    NSUInteger sz = 1024;
-    unichar buffer1[sz];
-    unichar buffer2[sz];
-    BOOL searching = NO;
-    NSUInteger found = 0;
-    while (needle < haystack && searching)
-    {
-        NSRange search = NSMakeRange(needle, MIN(MIN(len1 - needle, sz), MIN(len2 - needle, sz)));
-        [self getCharacters:buffer1 range:search];
-        [str getCharacters:buffer2 range:search];
-        for (NSUInteger idx = 0; idx < search.length; idx++)
+        unichar c1 = [self characterAtIndex:common];
+        unichar c2 = [str characterAtIndex:common];
+        if ((mask & NSCaseInsensitiveSearch) != 0)
         {
-            if ((mask & NSCaseInsensitiveSearch) != 0)
+            if ((mask & NSDiacriticInsensitiveSearch) != 0)
             {
-                if ((mask & NSDiacriticInsensitiveSearch) != 0)
+                UTF32Char d1[8] = {0};
+                UTF32Char d2[8] = {0};
+                CFUniCharDecomposeCharacter(c1, &d1[0], 8);
+                CFUniCharDecomposeCharacter(c2, &d2[0], 8);
+                if (u_tolower(d1[0]) != u_tolower(d2[0]))
                 {
-                    UTF32Char c1[8] = {0};
-                    UTF32Char c2[8] = {0};
-                    CFUniCharDecomposeCharacter(buffer1[0], &c1[0], 8);
-                    CFUniCharDecomposeCharacter(buffer2[0], &c2[0], 8);
-                    if (u_tolower(c1[0]) != u_tolower(c2[0]))
-                    {
-                        searching = NO;
-                        break;
-                    }
-                }
-                else if (u_tolower(buffer1[0]) != u_tolower(buffer2[0]))
-                {
-                    searching = NO;
                     break;
                 }
             }
-            else
+            else if (u_tolower(c1) != u_tolower(c2))
             {
-                if (buffer1[idx] != buffer2[idx])
-                {
-                    searching = NO;
-                    break;
-                }
+                break;
             }
-            found = needle + idx;
         }
-        needle += sz;
+        else if (c1 != c2)
+        {
+            break;
+        }
+        common++;
     }
-    if (found == 0)
-    {
-        return @"";
-    }
-    else
-    {
-        return [self substringWithRange:NSMakeRange(0, found)];
-    }
+    return [self substringWithRange:NSMakeRange(0, common)];
 }
 
 
