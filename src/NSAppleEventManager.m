@@ -27,6 +27,16 @@ static NSAppleEventManager* instance = nil;
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
 
+// QUIRK: Apple Events are not delivered through this manager yet, so every raw event is reported as not handled
+// (errAEEventNotHandled, -1708). Evidence: inference (an application asserts that this instance method exists
+// at launch); pinned by tests/appleeventmanager-forward-host.m.
+- (OSErr)dispatchRawAppleEvent:(const AppleEvent *)theAppleEvent
+                  withRawReply:(AppleEvent *)theReply
+                 handlerRefCon:(UInt32)handlerRefcon
+{
+    return -1708;
+}
+
 // Event handlers and the event being handled are in NSAppleEventManagerHandlers.m. Suspending the handling of
 // an event is not supported: handlers always finish before their event is answered.
 - (NSAppleEventManagerSuspensionID)suspendCurrentAppleEvent

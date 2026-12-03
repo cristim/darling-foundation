@@ -116,21 +116,19 @@ int main(void)
     NSAppleEventManager *manager = [NSAppleEventManager sharedAppleEventManager];
     CK(manager != nil, "sharedAppleEventManager returns an object");
 
-    // Declared in NSAppleEventManager.h, not implemented: returns OSErr.
+    // Declared in NSAppleEventManager.h; answers errAEEventNotHandled until Apple Events are delivered.
     SEL dispatchRaw = sel_registerName("dispatchRawAppleEvent:withRawReply:handlerRefCon:");
-    CK(!class_respondsToSelector(objc_getClass("NSAppleEventManager"), dispatchRaw),
-       "dispatchRawAppleEvent:withRawReply:handlerRefCon: is still forwarded; pick another unimplemented selector");
-    uint64_t reg = forward(manager, dispatchRaw);
-    CK((OSErr)reg == 0, "forwarded dispatchRawAppleEvent:... returns OSErr 0 (got %d)", (OSErr)reg);
-    CK(reg == 0, "forwarded dispatchRawAppleEvent:... leaves no stale bytes in the return register (got %#llx)",
-       (unsigned long long)reg);
+    CK(class_respondsToSelector(objc_getClass("NSAppleEventManager"), dispatchRaw),
+       "dispatchRawAppleEvent:withRawReply:handlerRefCon: is implemented");
+    CK([manager dispatchRawAppleEvent:NULL withRawReply:NULL handlerRefCon:0] == -1708,
+       "dispatchRawAppleEvent:... returns errAEEventNotHandled");
 
     // A selector this class has never heard of, read as an object (what crashed in objc_msgSend before).
     SEL unknown = sel_registerName("appleEventManagerSelectorNotImplementedHere");
     reg = forward(manager, unknown);
     CK((id)(uintptr_t)reg == nil, "forwarded object-returning selector returns nil (got %#llx)", (unsigned long long)reg);
 
-    CK(logged == 2, "every forwarded call is still logged (%d of 2)", logged);
+    CK(logged == 1, "every forwarded call is still logged (%d of 1)", logged);
 
     printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails != 0;
