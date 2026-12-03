@@ -297,6 +297,7 @@ set(foundation_sources
 	src/NSAttributedStringMarkdown.m
 	src/NSAttributedStringMarkdownInline.m
 	src/NSAttributedStringMarkdownBlocks.m
+	src/NSBundleResourceRequest.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC

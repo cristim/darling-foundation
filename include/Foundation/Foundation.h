@@ -96,6 +96,8 @@
 #import <Foundation/NSDateInterval.h>
 #import <Foundation/NSDateIntervalFormatter.h>
 #import <Foundation/NSPersonNameComponents.h>
+#import <Foundation/NSBundleResourceRequest.h>
+#import <Foundation/NSFileProviderService.h>
 #import <Foundation/NSAttributedStringMarkdown.h>
 #import <Foundation/NSKeyValueSharedObservers.h>
 #import <Foundation/NSLocalizedNumberFormatRule.h>
