@@ -171,6 +171,20 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 - (BOOL)isUbiquitousItemAtURL:(NSURL *)url;
 - (BOOL)startDownloadingUbiquitousItemAtURL:(NSURL *)url error:(NSError **)error;
 - (BOOL)evictUbiquitousItemAtURL:(NSURL *)url error:(NSError **)error;
+
+typedef NS_ENUM(NSInteger, NSURLRelationship) {
+    NSURLRelationshipContains,
+    NSURLRelationshipSame,
+    NSURLRelationshipOther
+};
+
+@property (readonly, copy) NSURL *homeDirectoryForCurrentUser;
+- (NSURL *)homeDirectoryForUser:(NSString *)userName;
+- (BOOL)getRelationship:(NSURLRelationship *)outRelationship ofDirectoryAtURL:(NSURL *)directoryURL toItemAtURL:(NSURL *)otherURL error:(NSError **)error;
+- (BOOL)getRelationship:(NSURLRelationship *)outRelationship ofDirectory:(NSSearchPathDirectory)directory inDomain:(NSSearchPathDomainMask)domainMask toItemAtURL:(NSURL *)url error:(NSError **)error;
+- (BOOL)removeFileAtPath:(NSString *)path handler:(id)handler;
+- (BOOL)movePath:(NSString *)src toPath:(NSString *)dest handler:(id)handler;
+- (BOOL)linkPath:(NSString *)src toPath:(NSString *)dest handler:(id)handler;
 - (NSURL *)URLForUbiquityContainerIdentifier:(NSString *)containerIdentifier;
 - (NSURL *)URLForPublishingUbiquitousItemAtURL:(NSURL *)url expirationDate:(NSDate **)outDate error:(NSError **)error;
 - (id <NSObject, NSCopying, NSCoding>)ubiquityIdentityToken;

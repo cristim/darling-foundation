@@ -1923,4 +1923,98 @@ static BOOL _NSFileContentsEqual(const char *a, const char *b)
     return nil;
 }
 
+
+- (NSURL *)homeDirectoryForCurrentUser
+{
+    return [NSURL fileURLWithPath:NSHomeDirectory() isDirectory:YES];
+}
+
+- (NSURL *)homeDirectoryForUser:(NSString *)userName
+{
+    NSString *path = NSHomeDirectoryForUser(userName);
+    return path ? [NSURL fileURLWithPath:path isDirectory:YES] : nil;
+}
+
+- (BOOL)getRelationship:(NSURLRelationship *)outRelationship ofDirectoryAtURL:(NSURL *)directoryURL toItemAtURL:(NSURL *)otherURL error:(NSError **)error
+{
+    NSString *dir = [[[directoryURL path] stringByStandardizingPath] stringByResolvingSymlinksInPath];
+    NSString *item = [[[otherURL path] stringByStandardizingPath] stringByResolvingSymlinksInPath];
+    if (!dir || !item)
+    {
+        if (error)
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadInvalidFileNameError userInfo:nil];
+        return NO;
+    }
+    NSString *rawDir = [[directoryURL path] stringByStandardizingPath], *rawItem = [[otherURL path] stringByStandardizingPath];
+    // Compare the symlink-resolved paths and the plain ones: an item that does not exist cannot be resolved.
+    NSArray *pairs = @[ @[ dir, item ], @[ rawDir, rawItem ] ];
+    *outRelationship = NSURLRelationshipOther;
+    for (NSArray *pair in pairs)
+    {
+        NSString *d = pair[0], *i = pair[1];
+        NSString *prefix = [d hasSuffix:@"/"] ? d : [d stringByAppendingString:@"/"];
+        if ([d isEqualToString:i]) { *outRelationship = NSURLRelationshipSame; break; }
+        if ([i hasPrefix:prefix]) { *outRelationship = NSURLRelationshipContains; break; }
+    }
+    return YES;
+}
+
+- (BOOL)getRelationship:(NSURLRelationship *)outRelationship ofDirectory:(NSSearchPathDirectory)directory inDomain:(NSSearchPathDomainMask)domainMask toItemAtURL:(NSURL *)url error:(NSError **)error
+{
+    for (NSURL *candidate in [self URLsForDirectory:directory inDomains:domainMask])
+    {
+        NSURLRelationship rel;
+        if ([self getRelationship:&rel ofDirectoryAtURL:candidate toItemAtURL:url error:NULL] && rel != NSURLRelationshipOther)
+        {
+            *outRelationship = rel;
+            return YES;
+        }
+    }
+    *outRelationship = NSURLRelationshipOther;
+    return YES;
+}
+
+// QUIRK: the legacy handler-based move/link/remove report a failure to the handler with the item path and the
+// failure text, and return its decision (NO without a handler); the texts are an inference. Test:
+// tests/filemanager-legacy-handler-methods.m
+static BOOL __NSLegacyReport(NSFileManager *fm, id handler, NSString *path, NSError *failure)
+{
+    if (![handler respondsToSelector:@selector(fileManager:shouldProceedAfterError:)])
+        return NO;
+    return [handler fileManager:fm shouldProceedAfterError:@{ @"Path": path ?: @"", @"Error": [failure localizedDescription] ?: @"" }];
+}
+
+- (BOOL)removeFileAtPath:(NSString *)path handler:(id)handler
+{
+    NSError *failure = nil;
+    if ([handler respondsToSelector:@selector(fileManager:willProcessPath:)])
+        [handler fileManager:self willProcessPath:path];
+    if ([self removeItemAtPath:path error:&failure])
+        return YES;
+    __NSLegacyReport(self, handler, path, failure);
+    return NO;
+}
+
+- (BOOL)movePath:(NSString *)src toPath:(NSString *)dest handler:(id)handler
+{
+    NSError *failure = nil;
+    if ([handler respondsToSelector:@selector(fileManager:willProcessPath:)])
+        [handler fileManager:self willProcessPath:src];
+    if ([self moveItemAtPath:src toPath:dest error:&failure])
+        return YES;
+    __NSLegacyReport(self, handler, src, failure);
+    return NO;
+}
+
+- (BOOL)linkPath:(NSString *)src toPath:(NSString *)dest handler:(id)handler
+{
+    NSError *failure = nil;
+    if ([handler respondsToSelector:@selector(fileManager:willProcessPath:)])
+        [handler fileManager:self willProcessPath:src];
+    if ([self linkItemAtPath:src toPath:dest error:&failure])
+        return YES;
+    __NSLegacyReport(self, handler, src, failure);
+    return NO;
+}
+
 @end
