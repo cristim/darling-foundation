@@ -291,6 +291,7 @@ set(foundation_sources
 	src/NSDeprecatedKeyValueCoding.m
 	src/NSCFType.m
 	src/NSFileVersion.m
+	src/NSMessagePortNameServer.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
