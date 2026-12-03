@@ -121,6 +121,12 @@ FOUNDATION_EXPORT NSURLResourceKey const NSURLDirectoryEntryCountKey;
 FOUNDATION_EXPORT NSURLResourceKey const NSURLFileIdentifierKey;
 FOUNDATION_EXPORT NSURLResourceKey const NSURLFileContentIdentifierKey;
 FOUNDATION_EXPORT NSURLResourceKey const NSURLFileProtectionKey;
+
+typedef NSString * NSURLFileProtectionType NS_TYPED_ENUM;
+FOUNDATION_EXPORT NSURLFileProtectionType const NSURLFileProtectionNone;
+FOUNDATION_EXPORT NSURLFileProtectionType const NSURLFileProtectionComplete;
+FOUNDATION_EXPORT NSURLFileProtectionType const NSURLFileProtectionCompleteUnlessOpen;
+FOUNDATION_EXPORT NSURLFileProtectionType const NSURLFileProtectionCompleteUntilFirstUserAuthentication;
 FOUNDATION_EXPORT NSURLResourceKey const NSURLThumbnailDictionaryKey;
 FOUNDATION_EXPORT NSURLResourceKey const NSURLThumbnailKey;
 FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsEncryptedKey;
@@ -293,3 +299,4 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
 - (instancetype)initWithName:(NSString * _Nonnull)name value:(NSString * _Nullable)value;
 
 @end
+
