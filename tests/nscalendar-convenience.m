@@ -55,6 +55,33 @@ int main(void)
         NSDateComponents *b = [[NSDateComponents alloc] init]; [b setYear:2024]; [b setMonth:3]; [b setDay:15];
         NSDateComponents *diff = [cal components:(NSCalendarUnitMonth | NSCalendarUnitDay) fromDateComponents:a toDateComponents:b options:0];
         CK([diff month] == 2 && [diff day] == 14, "components fromDateComponents %ld %ld", (long)[diff month], (long)[diff day]);
+        NSDateComponents *m27 = [[NSDateComponents alloc] init]; [m27 setMinute:27];
+        NSDate *n = [cal nextDateAfterDate:d matchingComponents:m27 options:NSCalendarMatchStrictly];
+        CK(n && [cal component:NSCalendarUnitHour fromDate:n] == 14 && [cal component:NSCalendarUnitMinute fromDate:n] == 27 && [cal component:NSCalendarUnitSecond fromDate:n] == 0, "next minute 27");
+        NSDate *pv = [cal nextDateAfterDate:d matchingComponents:m27 options:(NSCalendarMatchStrictly | NSCalendarSearchBackwards)];
+        CK(pv && [cal component:NSCalendarUnitHour fromDate:pv] == 13 && [cal component:NSCalendarUnitMinute fromDate:pv] == 27, "previous minute 27");
+        NSDate *hms = [cal nextDateAfterDate:d matchingHour:9 minute:30 second:0 options:NSCalendarMatchStrictly];
+        CK(hms && [cal component:NSCalendarUnitDay fromDate:hms] == 29 && [cal component:NSCalendarUnitHour fromDate:hms] == 9, "next 09:30");
+        NSDate *leap = [cal nextDateAfterDate:d matchingUnit:NSCalendarUnitDay value:29 options:NSCalendarMatchStrictly];
+        CK(leap && [cal component:NSCalendarUnitMonth fromDate:leap] == 2 && [cal component:NSCalendarUnitDay fromDate:leap] == 29, "next day 29 (leap)");
+        NSDateComponents *feb29 = [[NSDateComponents alloc] init]; [feb29 setMonth:2]; [feb29 setDay:29];
+        NSDate *nl = [cal nextDateAfterDate:leap matchingComponents:feb29 options:NSCalendarMatchStrictly];
+        CK(nl && [cal component:NSCalendarUnitYear fromDate:nl] == 2028, "next Feb 29 is 2028");
+        NSDateComponents *mon = [[NSDateComponents alloc] init]; [mon setWeekday:2];
+        NSDate *nm = [cal nextDateAfterDate:d matchingComponents:mon options:NSCalendarMatchStrictly];
+        CK(nm && [cal component:NSCalendarUnitWeekday fromDate:nm] == 2 && [cal component:NSCalendarUnitDay fromDate:nm] == 4, "next Monday day %ld", (long)[cal component:NSCalendarUnitDay fromDate:nm]);
+        CK([cal date:d matchesComponents:m27] == NO && [cal date:n matchesComponents:m27], "date:matchesComponents:");
+        NSMutableArray *hits = [NSMutableArray array];
+        [cal enumerateDatesStartingAfterDate:d matchingComponents:m27 options:NSCalendarMatchStrictly usingBlock:^(NSDate *x, BOOL exact, BOOL *stop) {
+            [hits addObject:x]; if (hits.count == 3) *stop = YES; }];
+        CK(hits.count == 3 && [hits[2] timeIntervalSinceDate:hits[0]] == 7200, "enumerate dates");
+        NSDate *set = [cal dateBySettingHour:8 minute:15 second:0 ofDate:d options:0];
+        CK(set && [cal component:NSCalendarUnitDay fromDate:set] == 28 && [cal component:NSCalendarUnitHour fromDate:set] == 8, "dateBySettingHour");
+        NSDate *su = [cal dateBySettingUnit:NSCalendarUnitDay value:15 ofDate:d options:0];
+        CK(su && [cal component:NSCalendarUnitDay fromDate:su] == 15, "dateBySettingUnit");
+        BOOL threw = NO;
+        @try { [cal nextDateAfterDate:d matchingComponents:m27 options:0]; } @catch (NSException *e) { threw = [[e name] isEqualToString:NSInvalidArgumentException]; }
+        CK(threw, "options without a match mode throw");
         printf("nscalendar-convenience: %d checks, %d failures\n%s\n", checks, fails, fails ? "FAIL" : "PASS");
     }
     return fails != 0;
