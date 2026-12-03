@@ -2336,3 +2336,76 @@ static id unarchiveRootObject(NSSet *classes, NSData *data, BOOL strict, NSError
 }
 
 @end
+
+// Collection decoding: the root must be an array (or dictionary) whose elements are of the given classes. The
+// containers are decoded with secure coding, so their own class has to be allowed as well.
+@implementation NSKeyedUnarchiver (NSUnarchivingOfCollections)
+
+// Deprecated since macOS 10.13: decodes the top-level object without requiring secure coding.
++ (id)unarchiveTopLevelObjectWithData:(NSData *)data error:(NSError **)error
+{
+    if (error)
+        *error = nil;
+    if (data == nil)
+    {
+        if (error)
+            *error = unarchivingError(NSCoderReadCorruptError, @"The data isn't in the correct format.");
+        return nil;
+    }
+    id object = nil;
+    @try {
+        NSKeyedUnarchiver *unarchiver = [[[NSKeyedUnarchiver alloc] initForReadingWithData:data] autorelease];
+        if (unarchiver == nil)
+        {
+            if (error)
+                *error = unarchivingError(NSCoderReadCorruptError, @"The data isn't in the correct format.");
+            return nil;
+        }
+        [unarchiver setRequiresSecureCoding:NO];
+        object = [unarchiver decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+        [unarchiver finishDecoding];
+    } @catch (NSException *exception) {
+        if (error)
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:@{NSLocalizedDescriptionKey: @"The data couldn't be read because it isn't in the correct format.", NSDebugDescriptionErrorKey: [exception reason] ?: @""}];
+        return nil;
+    }
+    if (object == nil && error)
+        *error = unarchivingError(NSCoderValueNotFoundError, @"The data doesn't contain a root object.");
+    return object;
+}
+
+static id unarchiveCollection(Class container, NSSet *classes, NSData *data, NSError **error)
+{
+    NSMutableSet *allowed = [NSMutableSet setWithSet:classes ?: [NSSet set]];
+    [allowed addObject:container];
+    id object = [NSKeyedUnarchiver unarchivedObjectOfClasses:allowed fromData:data error:error];
+    if (object && ![object isKindOfClass:container])
+    {
+        if (error)
+            *error = unarchivingError(NSCoderReadCorruptError, @"The data isn't in the correct format.");
+        return nil;
+    }
+    return object;
+}
+
++ (NSArray *)unarchivedArrayOfObjectsOfClasses:(NSSet *)classes fromData:(NSData *)data error:(NSError **)error
+{
+    return unarchiveCollection([NSArray class], classes, data, error);
+}
+
++ (NSArray *)unarchivedArrayOfObjectsOfClass:(Class)cls fromData:(NSData *)data error:(NSError **)error
+{
+    return [self unarchivedArrayOfObjectsOfClasses:(cls ? [NSSet setWithObject:cls] : nil) fromData:data error:error];
+}
+
++ (NSDictionary *)unarchivedDictionaryWithKeysOfClasses:(NSSet *)keyClasses objectsOfClasses:(NSSet *)valueClasses fromData:(NSData *)data error:(NSError **)error
+{
+    return unarchiveCollection([NSDictionary class], [keyClasses setByAddingObjectsFromSet:valueClasses], data, error);
+}
+
++ (NSDictionary *)unarchivedDictionaryWithKeysOfClass:(Class)keyClass objectsOfClass:(Class)valueClass fromData:(NSData *)data error:(NSError **)error
+{
+    return [self unarchivedDictionaryWithKeysOfClasses:(keyClass ? [NSSet setWithObject:keyClass] : nil) objectsOfClasses:(valueClass ? [NSSet setWithObject:valueClass] : nil) fromData:data error:error];
+}
+
+@end
