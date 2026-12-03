@@ -19,6 +19,14 @@
 
 #import <Foundation/NSScriptCommand.h>
 
+@class NSScriptObjectSpecifier;
+
+typedef NS_ENUM(NSUInteger, NSSaveOptions) {
+    NSSaveOptionsYes = 0,
+    NSSaveOptionsNo,
+    NSSaveOptionsAsk
+};
+
 @interface NSCreateCommand : NSScriptCommand
 
 @end
@@ -32,5 +40,27 @@
 @end
 
 @interface NSMoveCommand : NSScriptCommand
+
+@end
+
+@interface NSCloseCommand : NSScriptCommand
+
+// The "SaveOptions" argument as a constant; NSSaveOptionsAsk when the argument is absent.
+@property (readonly) NSSaveOptions saveOptions;
+
+@end
+
+@interface NSQuitCommand : NSScriptCommand
+
+// The "SaveOptions" argument as a constant; NSSaveOptionsAsk when the argument is absent.
+@property (readonly) NSSaveOptions saveOptions;
+
+@end
+
+@interface NSSetCommand : NSScriptCommand
+
+// Splits off the inner-most child specifier: the rest is the receivers specifier and the child is the key specifier.
+- (void)setReceiversSpecifier:(NSScriptObjectSpecifier *)receiversRef;
+@property (readonly, retain) NSScriptObjectSpecifier *keySpecifier;
 
 @end

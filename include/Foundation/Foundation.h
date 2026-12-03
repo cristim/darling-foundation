@@ -104,6 +104,11 @@
 #import <Foundation/NSListFormatter.h>
 #import <Foundation/NSRelativeDateTimeFormatter.h>
 #import <Foundation/NSPersonNameComponentsFormatter.h>
+#import <Foundation/NSBundleResourceRequest.h>
+#import <Foundation/NSFileProviderService.h>
+#import <Foundation/NSAttributedStringMarkdown.h>
+#import <Foundation/NSKeyValueSharedObservers.h>
+#import <Foundation/NSLocalizedNumberFormatRule.h>
 
 #import <Foundation/FoundationErrors.h>
 
