@@ -296,6 +296,7 @@ set(foundation_sources
 	src/NSKeyValueSharedObservers.m
 	src/NSAttributedStringMarkdown.m
 	src/NSAttributedStringMarkdownInline.m
+	src/NSAttributedStringMarkdownBlocks.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
