@@ -36,6 +36,8 @@
 #import <Foundation/NSIndexSet.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <os/lock.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 static void NSKVOForwardInvocation(id self, SEL _cmd, NSInvocation *invocation);
 static void NSKVONotifyingSetMethodImplementation(NSKVONotifyingInfo *notifyingInfo, SEL selector, IMP newImplementation, NSString *optionalKey);
@@ -50,6 +52,20 @@ static NSRecursiveLock *__NSKeyValueObserverRegisterationLock = nil;
 static dispatch_once_t __NSKeyValueObserverRegistrationLockCreationToken;
 
 static const char *kOriginalImplementationMethodNamePrefix = "_original_";
+
+// The selector under which the original implementation of a setter that is not wrapped by one of the typed
+// replacement setters stays reachable. Setter names are not bounded, so the name is built on the heap.
+static SEL NSKVOOriginalImplementationSelector(SEL selector)
+{
+    char *name = NULL;
+    if (asprintf(&name, "%s%s", kOriginalImplementationMethodNamePrefix, sel_getName(selector)) < 0)
+    {
+        abort();
+    }
+    SEL result = sel_registerName(name);
+    free(name);
+    return result;
+}
 
 static pthread_key_t _NSKVOPthreadKey;
 
@@ -1160,13 +1176,7 @@ void _NSKVONotifyingEnableForInfoAndKey(NSKVONotifyingInfo *notifyingInfo, NSStr
                 {
                     NSKVONotifyingSetMethodImplementation(notifyingInfo, @selector(forwardInvocation:), (IMP)&NSKVOForwardInvocation, nil);
                     Class otherClass= notifyingInfo->_notifyingClass;
-                    const char *methodName = sel_getName(selector);
-                    int nameLength = strlen(methodName);
-                    const char *prefix = kOriginalImplementationMethodNamePrefix;
-                    char buffer[29] = {0};
-                    strlcpy(buffer, prefix, nameLength+strlen(prefix));
-                    strlcat(buffer, methodName, nameLength+strlen(prefix));
-                    SEL newForwardingSelector = sel_registerName(buffer);
+                    SEL newForwardingSelector = NSKVOOriginalImplementationSelector(selector);
                     IMP originalIMP = method_getImplementation(m);
                     const char *originalTypeEncoding = method_getTypeEncoding(m);
                     class_addMethod(otherClass, newForwardingSelector, originalIMP, originalTypeEncoding);
@@ -1221,12 +1231,7 @@ static void NSKVOForwardInvocation(id self, SEL _cmd, NSInvocation *invocation)
     if (key != nil)
     {
         [self willChangeValueForKey:key];
-        const char *methodName = sel_getName(selector);
-        int nameLength = strlen(methodName);
-        char buffer[29] = {0};
-        strlcpy(buffer, kOriginalImplementationMethodNamePrefix, nameLength+strlen(kOriginalImplementationMethodNamePrefix));
-        strlcat(buffer, methodName, nameLength+strlen(kOriginalImplementationMethodNamePrefix));
-        SEL newForwardingSelector = sel_registerName(buffer);
+        SEL newForwardingSelector = NSKVOOriginalImplementationSelector(selector);
         [invocation setSelector:newForwardingSelector];
         [invocation invoke];
         [self didChangeValueForKey:key];
