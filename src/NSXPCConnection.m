@@ -206,6 +206,25 @@ os_log_t nsxpc_get_log(void) {
     _queue = dispatch_queue_create([@"org.darlinghq.Foundation.NSXPCConnection." stringByAppendingString: serviceName].UTF8String, dispatch_queue_attr_make_with_autorelease_frequency(NULL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM));
 }
 
+// QUIRK (inference tier, owner decision 2026-12-05): -_setQueue: is not in any public or open-source declaration. The only
+// evidence is the selector name, from the run-time exception "unrecognized selector -[NSXPCConnection _setQueue:]" that
+// Apple's IconServices (shared cache, -[ISIconManager _init]) raised against this class under Xcode. Read from the name
+// as: use this dispatch queue for the connection's work. It maps onto what this class already has: _queue (the queue
+// replies and the connection's events run on) becomes the given queue, and an existing xpc connection is retargeted with
+// the public xpc_connection_set_target_queue. NULL is ignored. Nothing beyond that is assumed.
+// Test: tests/nsxpc-set-queue.m
+- (void)_setQueue: (dispatch_queue_t)queue
+{
+    if (queue == NULL || queue == _queue)
+        return;
+    dispatch_retain(queue);
+    if (_queue != NULL)
+        dispatch_release(_queue);
+    _queue = queue;
+    if (_xpcConnection != NULL)
+        xpc_connection_set_target_queue(_xpcConnection, queue);
+}
+
 - (void)_setupConnection
 {
     if (!_xpcConnection) {
