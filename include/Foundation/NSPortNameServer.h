@@ -47,4 +47,7 @@
 
 // #import <Foundation/NSMessagePortNameServer.h>
 @interface NSMessagePortNameServer : NSPortNameServer
+
++ (id)sharedInstance;
+
 @end

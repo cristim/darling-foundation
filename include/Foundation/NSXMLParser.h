@@ -238,3 +238,22 @@ typedef NS_ENUM(NSInteger, NSXMLParserError) {
 - (NSInteger) lineNumber;
 
 @end
+
+@class NSInputStream;
+@interface NSXMLParser (NSXMLParserStreams)
+- (instancetype)initWithStream:(NSInputStream *)stream;
+@end
+
+@class NSInputStream, NSSet;
+typedef NS_ENUM(NSUInteger, NSXMLParserExternalEntityResolvingPolicy) {
+    NSXMLParserResolveExternalEntitiesNever = 0,
+    NSXMLParserResolveExternalEntitiesNoNetwork,
+    NSXMLParserResolveExternalEntitiesSameOriginOnly,
+    NSXMLParserResolveExternalEntitiesAlways
+};
+
+@interface NSXMLParser (NSXMLParserStreams)
+- (instancetype)initWithStream:(NSInputStream *)stream;
+@property NSXMLParserExternalEntityResolvingPolicy externalEntityResolvingPolicy;
+@property (nullable, copy) NSSet *allowedExternalEntityURLs;
+@end

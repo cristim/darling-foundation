@@ -71,3 +71,14 @@ typedef NS_ENUM(NSInteger, NSDecodingFailurePolicy) {
 - (NSDictionary *)decodeDictionaryWithKeysOfClasses:(NSSet<Class> *)keyClasses objectsOfClasses:(NSSet<Class> *)objectClasses forKey:(NSString *)key NS_REFINED_FOR_SWIFT;
 
 @end
+
+@interface NSCoder (NSCoderFailureAndBytes)
+@property (readonly) NSDecodingFailurePolicy decodingFailurePolicy;
+@property (nullable, readonly, copy) NSError *error;
+- (void)failWithError:(NSError *)error;
+- (const void *)decodeBytesWithMinimumLength:(NSUInteger)length NS_RETURNS_INNER_POINTER;
+- (const uint8_t *)decodeBytesForKey:(NSString *)key minimumLength:(NSUInteger)length NS_RETURNS_INNER_POINTER;
+- (id)decodeNXObject;
+- (void)encodeNXObject:(id)object;
+- (void)encodePropertyList:(id)plist;
+@end

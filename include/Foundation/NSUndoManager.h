@@ -100,3 +100,14 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
 
 - (void) clearRedoStackIfStateIsNormal;
 @end
+
+@interface NSUndoManager (NSUndoManagerActionState)
+@property (readonly) NSUInteger undoCount;
+@property (readonly) NSUInteger redoCount;
+- (void)setActionIsDiscardable:(BOOL)discardable;
+@property (readonly) BOOL undoActionIsDiscardable;
+@property (readonly) BOOL redoActionIsDiscardable;
+- (void)setActionUserInfoValue:(id)info forKey:(NSString *)key;
+- (id)undoActionUserInfoValueForKey:(NSString *)key;
+- (id)redoActionUserInfoValueForKey:(NSString *)key;
+@end

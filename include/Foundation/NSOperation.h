@@ -36,6 +36,7 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 - (BOOL)isExecuting;
 - (BOOL)isFinished;
 - (BOOL)isConcurrent;
+- (BOOL)isAsynchronous;
 @property (readonly, getter=isReady) BOOL ready;
 - (void)addDependency:(NSOperation *)op;
 - (void)removeDependency:(NSOperation *)op;
@@ -81,7 +82,7 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 
 @end
 
-@class NSMutableArray, _NSOperationQueueInternal;
+@class NSMutableArray, NSProgress, _NSOperationQueueInternal;
 
 @interface NSOperationQueue : NSObject
 {
@@ -120,5 +121,7 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 @property (assign) dispatch_queue_t underlyingQueue;
 - (void)cancelAllOperations;
 - (void)waitUntilAllOperationsAreFinished;
+- (void)addBarrierBlock:(void (^)(void))barrier;
+@property (readonly, strong) NSProgress *progress;
 
 @end

@@ -1955,42 +1955,42 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
     return [self getCString:buffer maxLength:maxBufferCount + 1 encoding:CFStringConvertEncodingToNSStringEncoding(encoding)];
 }
 
+// The prefix is measured in composed character sequences, so a surrogate pair or a base letter with its combining
+// marks is never split. Without NSLiteralSearch sequences are compared as canonically equivalent strings (a precomposed
+// letter equals its decomposed form), and the prefix is returned as it is spelled in the receiver; with it the
+// UTF-16 units have to be identical. NSCaseInsensitiveSearch and NSDiacriticInsensitiveSearch are honoured as in
+// -compare:options:range:; other options are ignored. QUIRK: the documentation names only NSLiteralSearch and
+// NSCaseInsensitiveSearch; NSDiacriticInsensitiveSearch and NSWidthInsensitiveSearch are also honoured, each
+// independently of the case option (the previous implementation applied diacritic insensitivity only together with
+// case insensitivity). Evidence tier: inference. Test: tests/nsstring-common-prefix.m
 - (NSString *)commonPrefixWithString:(NSString *)str options:(NSStringCompareOptions)mask
 {
-    // Documentation claims that this only supports NSLiteralSearch and NSCaseInsensitiveSearch however
-    // experementation shows that this does support NSDiacriticInsensitiveSearch, other options seem
-    // to be either nonsenical or no-op'd into NSLiteral searches
-    NSUInteger limit = MIN([self length], [str length]);
-    NSUInteger common = 0;
-    while (common < limit)
+    // NSCaseInsensitiveSearch, NSDiacriticInsensitiveSearch and NSWidthInsensitiveSearch have the CoreFoundation values
+    // of kCFCompareCaseInsensitive, kCFCompareDiacriticInsensitive and kCFCompareWidthInsensitive; canonical
+    // equivalence is kCFCompareNonliteral and is on unless NSLiteralSearch is given.
+    CFStringCompareFlags flags = (CFStringCompareFlags)(mask & (NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch));
+    if ((mask & NSLiteralSearch) == 0)
     {
-        unichar c1 = [self characterAtIndex:common];
-        unichar c2 = [str characterAtIndex:common];
-        if ((mask & NSCaseInsensitiveSearch) != 0)
-        {
-            if ((mask & NSDiacriticInsensitiveSearch) != 0)
-            {
-                UTF32Char d1[8] = {0};
-                UTF32Char d2[8] = {0};
-                CFUniCharDecomposeCharacter(c1, &d1[0], 8);
-                CFUniCharDecomposeCharacter(c2, &d2[0], 8);
-                if (u_tolower(d1[0]) != u_tolower(d2[0]))
-                {
-                    break;
-                }
-            }
-            else if (u_tolower(c1) != u_tolower(c2))
-            {
-                break;
-            }
-        }
-        else if (c1 != c2)
+        flags |= kCFCompareNonliteral;
+    }
+    NSUInteger length1 = [self length];
+    NSUInteger length2 = [str length];
+    NSUInteger i = 0;
+    NSUInteger j = 0;
+    while (i < length1 && j < length2)
+    {
+        NSRange r1 = [self rangeOfComposedCharacterSequenceAtIndex:i];
+        NSRange r2 = [str rangeOfComposedCharacterSequenceAtIndex:j];
+        NSString *s1 = [self substringWithRange:r1];
+        NSString *s2 = [str substringWithRange:r2];
+        if (CFStringCompareWithOptions((CFStringRef)s1, (CFStringRef)s2, CFRangeMake(0, [s1 length]), flags) != kCFCompareEqualTo)
         {
             break;
         }
-        common++;
+        i = NSMaxRange(r1);
+        j = NSMaxRange(r2);
     }
-    return [self substringWithRange:NSMakeRange(0, common)];
+    return [self substringToIndex:i];
 }
 
 

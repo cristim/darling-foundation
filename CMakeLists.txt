@@ -32,9 +32,19 @@ add_definitions(
 set(foundation_sources
 	src/_DebugUtils.m
 	src/NSAppleScript.m
-	src/NSBaseCompletions.m
+	src/NSAppleEventDescriptorValues.m
+	src/NSObjectLegacyCompletions.m
+	src/NSXPCActivationCompletions.m
+	src/NSMiscSmallCompletions.m
+	src/NSDateStringCompletions.m
+	src/NSURLXMLCompletions.m
+	src/NSUndoProgressCompletions.m
+	src/NSBundleLocalizationCompletions.m
+	src/NSObjectScriptKeyValueCoding.m
+	src/NSKeyValueCodingValidation.m
+	src/NSNumberFormatterSettings.m
+	src/NSDataCompletions.m
 	src/NSStringCompletions.m
-	src/NSObjectCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m

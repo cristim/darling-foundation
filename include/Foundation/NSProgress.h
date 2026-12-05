@@ -109,3 +109,14 @@ FOUNDATION_EXPORT NSProgressUserInfoKey const NSProgressFileAnimationImageOrigin
 FOUNDATION_EXPORT NSProgressUserInfoKey const NSProgressFileIconKey;
 
 NS_ASSUME_NONNULL_END
+
+typedef void (^NSProgressUnpublishingHandler)(void);
+typedef NSProgressUnpublishingHandler (^NSProgressPublishingHandler)(NSProgress *progress);
+
+@interface NSProgress (NSProgressPublishing)
+@property (readonly, getter=isOld) BOOL old;
+- (void)publish;
+- (void)unpublish;
++ (id)addSubscriberForFileURL:(NSURL *)url withPublishingHandler:(NSProgressPublishingHandler)publishingHandler;
++ (void)removeSubscriber:(id)subscriber;
+@end

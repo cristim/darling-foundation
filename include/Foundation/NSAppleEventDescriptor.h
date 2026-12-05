@@ -6,6 +6,7 @@
 #include <Foundation/NSObject.h>
 #include <Foundation/NSData.h>
 #include <Foundation/NSString.h>
+#include <Foundation/NSDate.h>
 #include <MacTypes.h>
 
 #include <AE/AE.h>
@@ -104,3 +105,34 @@ struct AEDesc;
 
 #endif /* TARGET_OS_OSX */
 #endif
+
+@class NSDate, NSURL, NSError;
+
+typedef NS_OPTIONS(NSUInteger, NSAppleEventSendOptions) {
+    NSAppleEventSendNoReply = 0x00000001,
+    NSAppleEventSendQueueReply = 0x00000002,
+    NSAppleEventSendWaitForReply = 0x00000003,
+    NSAppleEventSendNeverInteract = 0x00000010,
+    NSAppleEventSendCanInteract = 0x00000020,
+    NSAppleEventSendAlwaysInteract = 0x00000030,
+    NSAppleEventSendCanSwitchLayer = 0x00000040,
+    NSAppleEventSendDontRecord = 0x00001000,
+    NSAppleEventSendDontExecute = 0x00002000,
+    NSAppleEventSendDontAnnotate = 0x00010000,
+    NSAppleEventSendDefaultOptions = NSAppleEventSendWaitForReply | NSAppleEventSendCanInteract
+};
+
+@interface NSAppleEventDescriptor (NSAppleEventDescriptorValues)
++ (NSAppleEventDescriptor *)descriptorWithDouble:(double)doubleValue;
++ (NSAppleEventDescriptor *)descriptorWithDate:(NSDate *)date;
++ (NSAppleEventDescriptor *)descriptorWithFileURL:(NSURL *)fileURL;
++ (NSAppleEventDescriptor *)descriptorWithApplicationURL:(NSURL *)applicationURL;
++ (NSAppleEventDescriptor *)descriptorWithBundleIdentifier:(NSString *)bundleIdentifier;
++ (NSAppleEventDescriptor *)descriptorWithProcessIdentifier:(pid_t)processIdentifier;
++ (NSAppleEventDescriptor *)currentProcessDescriptor;
+- (double)doubleValue;
+- (NSDate *)dateValue;
+- (NSURL *)fileURLValue;
+- (BOOL)isRecordDescriptor;
+- (NSAppleEventDescriptor *)sendEventWithOptions:(NSAppleEventSendOptions)sendOptions timeout:(NSTimeInterval)timeoutInSeconds error:(NSError **)error;
+@end

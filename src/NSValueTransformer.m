@@ -63,6 +63,7 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
         [transformerRegistry setObject:[_NSIsNotNilTransformer new] forKey:NSIsNotNilTransformerName];
         [transformerRegistry setObject:[_NSUnarchiveFromDataTransformer new] forKey:NSUnarchiveFromDataTransformerName];
         [transformerRegistry setObject:[_NSKeyedUnarchiveFromDataTransformer new] forKey:NSKeyedUnarchiveFromDataTransformerName];
+        [transformerRegistry setObject:[NSSecureUnarchiveFromDataTransformer new] forKey:NSSecureUnarchiveFromDataTransformerName];
     });
     return transformerRegistry;
 }

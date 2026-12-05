@@ -56,3 +56,7 @@ typedef NS_ENUM(NSInteger, NSTaskTerminationReason) {
 + (NSTask *)launchedTaskWithLaunchPath:(NSString *)path arguments:(NSArray<NSString *> *)arguments;
 
 @end
+
+@interface NSTask (NSTaskLaunchRequirement)
+@property (nullable, copy) NSData *launchRequirementData;
+@end

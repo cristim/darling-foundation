@@ -1,15 +1,30 @@
-// Public NSString methods declared in the public Foundation headers (C-string initialisers, validated format, path
-// completion, encoding detection). Behaviour follows the header documentation.
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Darling Team
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// NSString: validated-format initialisers and constructors, and -variantFittingPresentationWidth:, from the public
+// header documentation.
 
 #import <Foundation/Foundation.h>
-#import <Foundation/NSCalendarDate.h>
-#import <stdlib.h>
-#import <string.h>
 #import <stdarg.h>
+#import <string.h>
 
-#pragma mark - NSString
-
-// Conversion tokens ("d", "ld", "@", ...) of a format string, ignoring flags, width, precision and positions. Returns
+// Conversion tokens ("d", "ld", "@", ...) of a format string, without flags, width, precision or argument positions.
 // nil when a '%' is not followed by a complete specification.
 static NSArray *DarlingFormatTokens(NSString *format)
 {
@@ -27,16 +42,14 @@ static NSArray *DarlingFormatTokens(NSString *format)
         for (; i < n && !done; i++)
         {
             unichar c = [format characterAtIndex:i];
-            if (strchr("0123456789.-+ #*$'", (int)(c < 128 ? c : 0)) && c != 0)
+            if (c != 0 && c < 128 && strchr("0123456789.-+ #*$'", (int)c))
                 continue;
-            if (c < 128 && strchr("hlqLzjtI", (int)c))
-            {
-                [token appendFormat:@"%C", c];
-                continue;
-            }
             [token appendFormat:@"%C", c];
-            done = YES;
-            i--;
+            if (!(c < 128 && strchr("hlqLzjtI", (int)c)))
+            {
+                done = YES;
+                i--;
+            }
         }
         if (!done)
             return nil;
@@ -45,6 +58,10 @@ static NSArray *DarlingFormatTokens(NSString *format)
     return tokens;
 }
 
+// The format is valid when every conversion it uses (length modifier plus conversion character) also occurs in the
+// valid-specifier string. QUIRK: the documentation says only that the format must contain no specifier outside the
+// ones listed; matching conversions by token, ignoring flags/width/precision, is an inference. Evidence tier:
+// inference. Test: tests/nsstring-validated-format.m
 static BOOL DarlingFormatIsValid(NSString *format, NSString *valid, NSError **error)
 {
     NSArray *used = DarlingFormatTokens(format);
@@ -60,25 +77,7 @@ static BOOL DarlingFormatIsValid(NSString *format, NSString *valid, NSError **er
     return ok;
 }
 
-@implementation NSString (DarlingPublicCompletions)
-
-- (instancetype)initWithCString:(const char *)bytes length:(NSUInteger)length
-{
-    return [self initWithBytes:bytes length:length encoding:[NSString defaultCStringEncoding]];
-}
-
-- (instancetype)initWithCString:(const char *)bytes
-{
-    return [self initWithCString:bytes length:strlen(bytes)];
-}
-
-- (instancetype)initWithCStringNoCopy:(char *)bytes length:(NSUInteger)length freeWhenDone:(BOOL)freeBuffer
-{
-    id result = [self initWithCString:bytes length:length];
-    if (freeBuffer)
-        free(bytes);
-    return result;
-}
+@implementation NSString (NSStringValidatedFormat)
 
 - (instancetype)initWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)valid locale:(id)locale arguments:(va_list)args error:(NSError **)error
 {
@@ -133,35 +132,57 @@ static BOOL DarlingFormatIsValid(NSString *format, NSString *valid, NSError **er
     return result;
 }
 
-// The documentation describes strings with width variants (a stringsdict "NSStringVariableWidthRuleType" rule
-// resolved at lookup time); a string that carries no variant is its own best fit.
+// QUIRK: the width variants come from a localization table (stringsdict "NSStringVariableWidthRuleType"), which this
+// Foundation does not read. A string is therefore its own best fit, for every width. Evidence tier: inference.
+// Test: tests/nsstring-validated-format.m
 - (NSString *)variantFittingPresentationWidth:(NSInteger)width
 {
     return [[self copy] autorelease];
 }
 
-// Filename completion: matches are the entries of the directory part whose names start with the last path
-// component (case-insensitively when asked), optionally restricted to the given extensions. The result is the
-// number of matches, the output name is the longest common prefix of the matches (with a trailing slash when the
-// only match is a directory), and the array holds the full path of every match.
+@end
+
+@implementation NSMutableString (NSMutableStringCStringInitialisers)
+
+// The placeholder behind +[NSMutableString alloc] lacks the deprecated C-string initialisers that the immutable
+// placeholder has; the string is decoded with the default C-string encoding.
+- (instancetype)initWithCString:(const char *)bytes length:(NSUInteger)length
+{
+    return [self initWithBytes:bytes length:length encoding:[NSString defaultCStringEncoding]];
+}
+
+- (instancetype)initWithCString:(const char *)bytes
+{
+    return [self initWithCString:bytes length:strlen(bytes)];
+}
+
+@end
+
+@implementation NSString (NSStringPathCompletion)
+
+// Filename completion. The receiver is split into a directory part and a name prefix; the matches are the entries of
+// that directory whose names begin with the prefix (case-insensitively unless caseSensitive), restricted to the given
+// path extensions when filterTypes is non-nil. Paths are returned in the spelling of the receiver (no "./" is added
+// for a bare name, a leading "~" is kept), the output name is the longest common prefix of the matches, with a trailing
+// slash when the only match is a directory, and the result is the number of matches. QUIRK: ordering of the matches
+// (sorted by name) and the slash for a single directory match are inferences; the documentation names neither.
+// Evidence tier: inference. Test: tests/nsstring-path-completion.m
 - (NSUInteger)completePathIntoString:(NSString **)outputName caseSensitive:(BOOL)flag matchesIntoArray:(NSArray **)outputArray filterTypes:(NSArray *)filterTypes
 {
-    NSString *path = [self stringByExpandingTildeInPath];
-    NSString *dir = [path stringByDeletingLastPathComponent];
-    NSString *prefix = [path lastPathComponent];
+    NSString *dir = [self stringByDeletingLastPathComponent];
+    NSString *prefix = [self lastPathComponent];
     if ([self hasSuffix:@"/"])
     {
-        dir = path;
+        dir = self;
         prefix = @"";
     }
-    if ([dir length] == 0)
-        dir = [self hasPrefix:@"/"] ? @"/" : @".";
-    NSArray *names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL];
-    NSMutableArray *matches = [NSMutableArray array];
+    NSString *listing = [dir length] ? [dir stringByExpandingTildeInPath] : @".";
     NSStringCompareOptions opts = flag ? 0 : NSCaseInsensitiveSearch;
+    NSMutableArray *matches = [NSMutableArray array];
+    NSArray *names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:listing error:NULL];
     for (NSString *name in [names sortedArrayUsingSelector:@selector(compare:)])
     {
-        if ([prefix length] && ![name hasPrefix:prefix] && !(opts && [name rangeOfString:prefix options:(NSAnchoredSearch | NSCaseInsensitiveSearch)].location != NSNotFound))
+        if ([prefix length] && [name rangeOfString:prefix options:(opts | NSAnchoredSearch)].location == NSNotFound)
             continue;
         if (filterTypes)
         {
@@ -172,7 +193,7 @@ static BOOL DarlingFormatIsValid(NSString *format, NSString *valid, NSError **er
             if (!ext)
                 continue;
         }
-        [matches addObject:[dir stringByAppendingPathComponent:name]];
+        [matches addObject:[dir length] ? [dir stringByAppendingPathComponent:name] : name];
     }
     if (outputArray)
         *outputArray = matches;
@@ -182,14 +203,17 @@ static BOOL DarlingFormatIsValid(NSString *format, NSString *valid, NSError **er
         for (NSString *m in matches)
             common = common ? [common commonPrefixWithString:m options:opts] : m;
         BOOL isDir = NO;
-        if ([matches count] == 1 && [[NSFileManager defaultManager] fileExistsAtPath:common isDirectory:&isDir] && isDir)
+        NSString *check = [common stringByExpandingTildeInPath];
+        if ([matches count] == 1 && [[NSFileManager defaultManager] fileExistsAtPath:check isDirectory:&isDir] && isDir)
             common = [common stringByAppendingString:@"/"];
         *outputName = common;
     }
     return [matches count];
 }
 
-static NSString *DarlingDecodeLossyUTF8(NSData *data)
+@end
+
+static NSString *DarlingDecodeLossyUTF8(NSData *data, NSString *substitution)
 {
     NSMutableString *out = [NSMutableString string];
     const uint8_t *p = [data bytes];
@@ -204,17 +228,29 @@ static NSString *DarlingDecodeLossyUTF8(NSData *data)
         if (ok)
         {
             NSString *s = [[NSString alloc] initWithBytes:p + i length:len encoding:NSUTF8StringEncoding];
-            if (s) { [out appendString:s]; [s release]; i += len; continue; }
+            if (s)
+            {
+                [out appendString:s];
+                [s release];
+                i += len;
+                continue;
+            }
         }
-        [out appendString:@"�"];
+        [out appendString:substitution];
         i++;
     }
-    return out;
+    return [[out copy] autorelease];
 }
 
-// Detection by byte order mark, then the suggested encodings, then a fixed list of common encodings (UTF-8,
-// UTF-16, ASCII, Windows or Mac Latin); a lossy UTF-8 conversion is the last resort when lossy conversion is allowed
-// (the default), otherwise 0 is returned.
+@implementation NSString (NSStringEncodingDetection)
+
+// Detection order: a byte order mark; then the suggested encodings; then, unless only the suggested ones are allowed,
+// UTF-8, ASCII, Windows-1252 (when the data comes from Windows) or Mac Roman, and ISO Latin 1. Disallowed encodings are
+// skipped everywhere. When no encoding converts the data and lossy conversion is allowed (the default) the data is
+// decoded as UTF-8 with invalid bytes replaced by the substitution string (U+FFFD by default); otherwise 0 is returned.
+// QUIRK: the documentation lists the options but not the order, and Mac Roman and ISO Latin 1 accept any byte
+// sequence, so with the unrestricted list the lossy branch is reached only when those are disallowed or when only the
+// suggested encodings are allowed. Evidence tier: inference. Test: tests/nsstring-encoding-detection.m
 + (NSStringEncoding)stringEncodingForData:(NSData *)data encodingOptions:(NSDictionary *)opts convertedString:(NSString **)string usedLossyConversion:(BOOL *)lossy
 {
     if (string) *string = nil;
@@ -226,18 +262,18 @@ static NSString *DarlingDecodeLossyUTF8(NSData *data)
     BOOL only = [opts[NSStringEncodingDetectionUseOnlySuggestedEncodingsKey] boolValue];
     BOOL allowLossy = opts[NSStringEncodingDetectionAllowLossyKey] ? [opts[NSStringEncodingDetectionAllowLossyKey] boolValue] : YES;
     BOOL windows = [opts[NSStringEncodingDetectionFromWindowsKey] boolValue];
+    NSString *substitution = opts[NSStringEncodingDetectionLossySubstitutionKey] ?: @"�";
     NSMutableArray *candidates = [NSMutableArray array];
     const uint8_t *b = [data bytes];
     NSUInteger n = [data length];
-    if (n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF) [candidates addObject:@(NSUTF8StringEncoding)];
+    BOOL utf8BOM = n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF;
+    if (utf8BOM) [candidates addObject:@(NSUTF8StringEncoding)];
     else if (n >= 4 && b[0] == 0xFF && b[1] == 0xFE && b[2] == 0 && b[3] == 0) [candidates addObject:@(NSUTF32LittleEndianStringEncoding)];
     else if (n >= 4 && b[0] == 0 && b[1] == 0 && b[2] == 0xFE && b[3] == 0xFF) [candidates addObject:@(NSUTF32BigEndianStringEncoding)];
     else if (n >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF))) [candidates addObject:@(NSUTF16StringEncoding)];
     [candidates addObjectsFromArray:suggested ?: @[]];
     if (!only)
-    {
         [candidates addObjectsFromArray:@[@(NSUTF8StringEncoding), @(NSASCIIStringEncoding), @(windows ? NSWindowsCP1252StringEncoding : NSMacOSRomanStringEncoding), @(NSISOLatin1StringEncoding)]];
-    }
     for (NSNumber *c in candidates)
     {
         if ([disallowed containsObject:c])
@@ -245,6 +281,13 @@ static NSString *DarlingDecodeLossyUTF8(NSData *data)
         NSString *s = [[NSString alloc] initWithData:data encoding:[c unsignedIntegerValue]];
         if (s)
         {
+            // The byte order mark that selected the encoding is not part of the text.
+            if (utf8BOM && [s length] && [s characterAtIndex:0] == 0xFEFF)
+            {
+                NSString *stripped = [[s substringFromIndex:1] retain];
+                [s release];
+                s = stripped;
+            }
             if (string) *string = [s autorelease];
             else [s release];
             return [c unsignedIntegerValue];
@@ -252,7 +295,7 @@ static NSString *DarlingDecodeLossyUTF8(NSData *data)
     }
     if (allowLossy && ![disallowed containsObject:@(NSUTF8StringEncoding)])
     {
-        if (string) *string = DarlingDecodeLossyUTF8(data);
+        if (string) *string = DarlingDecodeLossyUTF8(data, substitution);
         if (lossy) *lossy = YES;
         return NSUTF8StringEncoding;
     }

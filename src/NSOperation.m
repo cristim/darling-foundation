@@ -585,6 +585,12 @@ static char NSOperationNameKey;
     return NO;
 }
 
+// Documented default: operations run synchronously on the thread that starts them.
+- (BOOL)isAsynchronous
+{
+    return NO;
+}
+
 /** depedencies */
 
 - (void)addDependency:(NSOperation *)operation
@@ -698,6 +704,13 @@ static char NSOperationNameKey;
 
 @end
 
+
+static char DarlingBarrierKey, DarlingProgressKey;
+
+@interface NSOperationQueue (DarlingProgressHooks)
+- (void)_darlingProgressOperationAdded;
+- (void)_darlingProgressOperationFinished;
+@end
 
 @implementation NSOperationQueue
 
@@ -847,6 +860,14 @@ static char NSOperationNameKey;
         pthread_mutex_unlock(&(otherQueue->_queuelock));
     }
 
+    NSOperation *barrier = objc_getAssociatedObject(self, &DarlingBarrierKey);
+    if (barrier != nil && barrier != op && ![barrier isFinished])
+    {
+        // Operations added after a barrier block wait for it.
+        [op addDependency:barrier];
+    }
+    [self _darlingProgressOperationAdded];
+
     op._internal->_queue = self;
     pthread_mutex_lock(&_queuelock);
     [self willChangeValueForKey:@"operationCount"];
@@ -995,12 +1016,16 @@ static char NSOperationNameKey;
     //just incase some takes an operation out of being finished after we queue up doing this.
 
     pthread_mutex_lock(&_queuelock);
+    // Finished operations are reported more than once; only the removal of a queued operation counts as completed.
+    BOOL wasQueued = [_operations indexOfObjectIdenticalTo:opi->_operation] != NSNotFound;
     [self willChangeValueForKey:@"operationCount"];
     [self willChangeValueForKey:@"operations"];
     [_operations removeObjectIdenticalTo:opi->_operation];
     [self didChangeValueForKey:@"operations"];
     [self didChangeValueForKey:@"operationCount"];
     pthread_mutex_unlock(&_queuelock);
+    if (wasQueued)
+        [self _darlingProgressOperationFinished];
     [self _queueSchedulerRun];
 }
 
@@ -1370,6 +1395,63 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
 
         free(blocks);
     }
+}
+
+@end
+
+@implementation NSOperationQueue (NSOperationQueueBarrierAndProgress)
+
+// QUIRK: the documentation says the block runs once every operation added before it has finished, and that operations
+// added after it wait until it has run; both are implemented as dependencies, and a barrier added concurrently with
+// other threads' additions orders only against operations whose addition completed before the call. -progress counts
+// the operations added to the queue and those that finished, starting from the operations already in the queue when it
+// is first read (it is created lazily). Evidence tier: inference. Test: tests/noperation-queue-barrier-progress.m
+// Documented: the block runs once every operation added before it has finished, and operations added after it wait
+// until it has run. Both are dependencies: the barrier operation depends on the operations in the queue (and on the
+// previous barrier), and -addOperation: makes later operations depend on the latest unfinished barrier.
+- (void)addBarrierBlock:(void (^)(void))barrier
+{
+    NSBlockOperation *op = [NSBlockOperation blockOperationWithBlock:barrier];
+    NSOperation *previous = objc_getAssociatedObject(self, &DarlingBarrierKey);
+    for (NSOperation *existing in [self operations])
+    {
+        if (![existing isFinished])
+            [op addDependency:existing];
+    }
+    if (previous != nil && ![previous isFinished])
+        [op addDependency:previous];
+    objc_setAssociatedObject(self, &DarlingBarrierKey, op, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self addOperation:op];
+}
+
+// Documented: totalUnitCount counts the operations added to the queue and completedUnitCount those that finished.
+// The progress is created on first use, counting the operations already in the queue as added.
+- (NSProgress *)progress
+{
+    @synchronized(self)
+    {
+        NSProgress *progress = objc_getAssociatedObject(self, &DarlingProgressKey);
+        if (progress == nil)
+        {
+            progress = [NSProgress discreteProgressWithTotalUnitCount:(int64_t)[self operationCount]];
+            objc_setAssociatedObject(self, &DarlingProgressKey, progress, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return progress;
+    }
+}
+
+- (void)_darlingProgressOperationAdded
+{
+    NSProgress *progress = objc_getAssociatedObject(self, &DarlingProgressKey);
+    if (progress != nil)
+        @synchronized(progress) { [progress setTotalUnitCount:[progress totalUnitCount] + 1]; }
+}
+
+- (void)_darlingProgressOperationFinished
+{
+    NSProgress *progress = objc_getAssociatedObject(self, &DarlingProgressKey);
+    if (progress != nil)
+        @synchronized(progress) { [progress setCompletedUnitCount:[progress completedUnitCount] + 1]; }
 }
 
 @end

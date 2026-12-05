@@ -90,3 +90,8 @@ typedef NS_ENUM(NSUInteger, NSDateFormatterBehavior) {
 @property BOOL doesRelativeDateFormatting;
 
 @end
+
+@interface NSDateFormatter (NSDateFormatterDeprecated)
+- (instancetype)initWithDateFormat:(NSString *)format allowNaturalLanguage:(BOOL)flag;
+- (BOOL)allowsNaturalLanguage;
+@end
