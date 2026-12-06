@@ -844,7 +844,7 @@ static void setExternalRefs(NSXMLNode *object, NSUInteger count)
 // Takes object out of its owner's registry. Returns the owner if the caller has to release it (object held it).
 static NSXMLNode *unregisterFromOwner(NSXMLNode *object, NSXMLNode *owner)
 {
-    BOOL holding = (object->_options & kRegisteredBit) && externalRefs(object) > 0;
+    BOOL holding = (__atomic_load_n(&object->_options, __ATOMIC_RELAXED) & kRegisteredBit) && externalRefs(object) > 0;
     __atomic_fetch_and(&object->_options, ~(kRegisteredBit | kExternalMask), __ATOMIC_RELAXED);
     CFMutableSetRef registry = registryOf(owner, NO);
     if (registry != NULL) {
@@ -914,9 +914,14 @@ static void releaseRegistry(NSXMLNode *top)
 // An outside reference was added or removed; the first one makes the object hold its owner, the last one lets it go.
 static void noteRetain(NSXMLNode *object)
 {
-    if (bookkeeping || !(object->_options & kRegisteredBit))
+    if (bookkeeping || !(__atomic_load_n(&object->_options, __ATOMIC_RELAXED) & kRegisteredBit))
         return;
-    NSUInteger old = __atomic_fetch_add(&object->_options, kExternalUnit, __ATOMIC_RELAXED);
+    NSUInteger old = __atomic_load_n(&object->_options, __ATOMIC_RELAXED);
+    do {
+        // the count would carry into the registered bit: fail loudly instead of corrupting the bookkeeping
+        if ((old & kExternalMask) == kExternalMask)
+            __builtin_trap();
+    } while (!__atomic_compare_exchange_n(&object->_options, &old, old + kExternalUnit, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
     if ((old & kExternalMask) == 0 && object->_treeOwner != nil)
         [object->_treeOwner retain];
 }
@@ -1150,6 +1155,9 @@ static void releaseRegistry(NSXMLNode *top)
             freeTree(node);
         }
     }
+#if !__LP64__
+    [_treeOwner release];
+#endif
     [super dealloc];
 }
 
