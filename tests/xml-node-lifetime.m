@@ -45,10 +45,24 @@ int main(void) {
         NSXMLNode *first = [root childAtIndex:0];
         CHECK([[first nextSibling] isEqual:[again objectAtIndex:1]] || [[first nextSibling] name] != nil, "next sibling");
     }
-    // a node fetched in a pool, used after the pool without retaining it: the document owns the tree
-    NSXMLNode *loose = nil;
-    @autoreleasepool { loose = [root childAtIndex:2]; }
-    @autoreleasepool { CHECK([[loose stringValue] isEqual:@"text"], "unretained node after drain (value %@)", [loose stringValue]); }
+    // nodes fetched in a pool and used after it WITHOUT retaining them: the document keeps its nodes alive (documented: a node
+    // belongs to its tree). Freed memory is scribbled (run with MallocScribble=1) and reused by allocations in between.
+    NSXMLNode *looseRoot = nil, *looseChild = nil, *looseAttr = nil, *looseText = nil;
+    @autoreleasepool {
+        looseRoot = [doc rootElement];
+        looseChild = [looseRoot childAtIndex:0];
+        looseAttr = [(NSXMLElement *)looseChild attributeForName:@"id"];
+        looseText = [looseRoot childAtIndex:2];
+    }
+    @autoreleasepool {
+        NSMutableArray *junk = [NSMutableArray array];
+        for (int i = 0; i < 2000; i++) [junk addObject:[NSString stringWithFormat:@"junk %d %@", i, [NSData dataWithBytes:"0123456789abcdef" length:16]]];
+        CHECK([[looseRoot name] isEqual:@"pkg"], "unretained root element after drain");
+        CHECK([[looseChild name] isEqual:@"bundle"], "unretained child element after drain");
+        CHECK([[looseAttr stringValue] isEqual:@"a"], "unretained attribute node after drain");
+        CHECK([[looseText stringValue] isEqual:@"text"], "unretained text-holding element after drain");
+        CHECK([[doc rootElement] == looseRoot ? @"same" : @"different" isEqual:@"same"], "root element identity changed between fetches");
+    }
     [xpath release]; [attrs release]; [sibling release]; [parent release]; [child release]; [bundles release]; [root release]; [doc release];
     printf("%s fails=%d\n", fails ? "FAILED" : "PASSED", fails);
     return fails != 0;
