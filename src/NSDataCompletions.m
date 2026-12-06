@@ -71,15 +71,24 @@
 
 @implementation NSArray (NSArrayURLInitialiser)
 
-// The URL's contents are read as a property list that must be an array; a file of another kind is an error.
+// The URL's contents are read as a property list that must be an array. A file that cannot be read gives the read
+// error; one that is not a property list with an array root is NSFileReadCorruptFileError.
 - (instancetype)initWithContentsOfURL:(NSURL *)url error:(NSError **)error
 {
+    if (url == nil)
+    {
+        [self release];
+        return nil;
+    }
     NSData *data = [NSData dataWithContentsOfURL:url options:0 error:error];
-    id plist = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:error] : nil;
+    id plist = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL] : nil;
     if (![plist isKindOfClass:[NSArray class]])
     {
-        if (data && error && !*error)
-            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{NSLocalizedDescriptionKey: @"The file is not a property list array."}];
+        if (data && error)
+        {
+            NSString *reason = [NSString stringWithFormat:@"%@ did not contain a top-level array value", [url absoluteString]];
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:@{@"NSDebugDescription": reason}];
+        }
         [self release];
         return nil;
     }
