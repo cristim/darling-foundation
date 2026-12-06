@@ -206,6 +206,7 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
                     0
                 );
                 if (_distantObjectClass == nil) {
+                    _protocol = nil;   // leave the interface unset so a later -setProtocol: with the same protocol retries
                     [NSException raise: NSInternalInconsistencyException format: @"Failed to create the proxy class %@", className];
                 }
                 objc_registerClassPair(_distantObjectClass);
