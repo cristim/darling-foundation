@@ -1,3 +1,4 @@
+// 64-bit only: the legacy (32-bit) runtime has neither ARC nor weak references.
 // ARC: a weak-reference load retains the node without -retain; the node must count it, otherwise the matching release drops
 // the node's hold on its document while a strong reference remains. Build with -fobjc-arc.
 #import <Foundation/Foundation.h>

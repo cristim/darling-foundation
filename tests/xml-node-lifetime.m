@@ -45,6 +45,8 @@ int main(void) {
         NSXMLNode *first = [root childAtIndex:0];
         CHECK([[first nextSibling] isEqual:[again objectAtIndex:1]] || [[first nextSibling] name] != nil, "next sibling");
     }
+#if __LP64__
+    // (32-bit builds have no registry: an object is kept by its caller only, so this part is 64-bit only)
     // nodes fetched in a pool and used after it WITHOUT retaining them: the document keeps its nodes alive (documented: a node
     // belongs to its tree). Freed memory is scribbled (run with MallocScribble=1) and reused by allocations in between.
     NSXMLNode *looseRoot = nil, *looseChild = nil, *looseAttr = nil, *looseText = nil;
@@ -63,6 +65,7 @@ int main(void) {
         CHECK([[looseText stringValue] isEqual:@"text"], "unretained text-holding element after drain");
         CHECK([[doc rootElement] == looseRoot ? @"same" : @"different" isEqual:@"same"], "root element identity changed between fetches");
     }
+#endif
     [xpath release]; [attrs release]; [sibling release]; [parent release]; [child release]; [bundles release]; [root release]; [doc release];
     printf("%s fails=%d\n", fails ? "FAILED" : "PASSED", fails);
     return fails != 0;
