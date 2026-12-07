@@ -19,6 +19,7 @@
 	id _observer;
 	const void *_observerIdentity;
 	BOOL _observerIsUnsafe;
+	BOOL _removed;
 	SEL _selector;
 	NSString* _name;
 	id _object;
@@ -34,6 +35,7 @@
 
 - (id)initWithObserver:(id)observer selector:(SEL)selector name:(NSString *)name object:(id)object queue:(NSOperationQueue *)queue block:(void (^)(NSNotification *note))block;
 - (BOOL)matchesObserver:(id)observer;
+- (void)markRemoved;
 @end
 
 @implementation _NSNotificationObserver
@@ -76,6 +78,11 @@
     return _observerIdentity == observer;
 }
 
+- (void)markRemoved
+{
+    __atomic_store_n(&_removed, YES, __ATOMIC_SEQ_CST);
+}
+
 - (void)dealloc
 {
     if (!_observerIsUnsafe)
@@ -94,7 +101,8 @@
         // make a copy for now, as recycling needs a bit of reworking
         NSConcreteNotification *notifCopy = [NSConcreteNotification newTempNotificationWithName:notif.name object:notif.object userInfo:notif.userInfo];
         [_queue addOperationWithBlock:^{
-            _block(notifCopy);
+            if (!__atomic_load_n(&_removed, __ATOMIC_SEQ_CST))
+                _block(notifCopy);
             [notifCopy recycle];
         }];
     }
@@ -202,6 +210,7 @@
         // addObserverForName was used
         return notifObserver == observer || [notifObserver matchesObserver:observer];
     }];
+    [[_observers objectsAtIndexes:indicies] makeObjectsPerformSelector:@selector(markRemoved)];
     [_observers removeObjectsAtIndexes:indicies];
     pthread_mutex_unlock(&_observersLock);
 }
@@ -217,6 +226,7 @@
         }
         return [notifObserver matchesObserver:observer] && matchesObject && [notifObserver.name isEqualToString:aName];
     }];
+    [[_observers objectsAtIndexes:indicies] makeObjectsPerformSelector:@selector(markRemoved)];
     [_observers removeObjectsAtIndexes:indicies];
     pthread_mutex_unlock(&_observersLock);
 }
