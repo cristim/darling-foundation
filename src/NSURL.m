@@ -743,28 +743,49 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (BOOL)_isDeallocating
 {
-    return _CFIsDeallocating([self _cfurl]);
+    if (object_getClass(self) == [NSURL class])
+    {
+        return _CFIsDeallocating((CFURLRef)self);
+    }
+    return [super _isDeallocating];
 }
 
 - (BOOL)_tryRetain
 {
-    return _CFTryRetain([self _cfurl]) != NULL;
+    if (object_getClass(self) == [NSURL class])
+    {
+        return _CFTryRetain((CFURLRef)self) != NULL;
+    }
+    return [super _tryRetain];
 }
 
 - (NSUInteger)retainCount
 {
-    return CFGetRetainCount([self _cfurl]);
+    if (object_getClass(self) == [NSURL class])
+    {
+        return CFGetRetainCount((CFURLRef)self);
+    }
+    return [super retainCount];
 }
 
 - (oneway void)release
 {
-    CFRelease([self _cfurl]);
+    if (object_getClass(self) == [NSURL class])
+    {
+        CFRelease((CFURLRef)self);
+        return;
+    }
+    [super release];
 }
 
 - (id)retain
 {
-    CFRetain([self _cfurl]);
-    return self;
+    if (object_getClass(self) == [NSURL class])
+    {
+        CFRetain((CFURLRef)self);
+        return self;
+    }
+    return [super retain];
 }
 
 - (NSURL *)URLByAppendingPathComponent:(NSString *)pathComponent
