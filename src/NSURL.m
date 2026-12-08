@@ -34,6 +34,30 @@ NSString *const NSURLFileScheme = @"file";
 
 @implementation NSURL (NSURL)
 
+- (id)_initWithOwnedCFURL:(CFURLRef)url
+{
+    if (object_getClass(self) == [NSURL class])
+    {
+        [self release];
+        return (NSURL *)url;
+    }
+    if (url == NULL)
+    {
+        [self release];
+        return nil;
+    }
+    self = [super init];
+    if (self)
+    {
+        _reserved = (void *)url;
+    }
+    else
+    {
+        CFRelease(url);
+    }
+    return self;
+}
+
 OBJC_PROTOCOL_IMPL_PUSH
 - (id)initFileURLWithPath:(NSString *)path isDirectory:(BOOL)isDir
 {
@@ -62,9 +86,7 @@ OBJC_PROTOCOL_IMPL_PUSH
         }
 #endif
 
-        [self release];
-        self = (NSURL*) CFURLCreateWithFileSystemPath(kCFAllocatorDefault, (CFStringRef)path, kCFURLPOSIXPathStyle, isDir);
-        return self;
+        return [self _initWithOwnedCFURL:CFURLCreateWithFileSystemPath(kCFAllocatorDefault, (CFStringRef)path, kCFURLPOSIXPathStyle, isDir)];
     }
     else
     {
@@ -81,13 +103,17 @@ OBJC_PROTOCOL_IMPL_PUSH
         [NSException raise:NSInvalidArgumentException format:@"path cannot be nil"];
         return nil;
     }
+    // macOS returns nil for an empty path, as -initFileURLWithPath:isDirectory: does, rather than raising from
+    // the file system check below (tests/file-url-empty-path.m).
+    if ([path length] == 0)
+    {
+        [self release];
+        return nil;
+    }
     BOOL isDir = NO;
     [[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDir];
     
-	[self release];
-	self = (NSURL*) CFURLCreateWithFileSystemPath(kCFAllocatorDefault, (CFStringRef)path, kCFURLPOSIXPathStyle, isDir);
-
-    return self;
+    return [self _initWithOwnedCFURL:CFURLCreateWithFileSystemPath(kCFAllocatorDefault, (CFStringRef)path, kCFURLPOSIXPathStyle, isDir)];
 }
 OBJC_PROTOCOL_IMPL_POP
 
@@ -100,24 +126,8 @@ OBJC_PROTOCOL_IMPL_POP
         return nil;
     }
 
-    CFURLRef url = CFURLCreateWithFileSystemPathRelativeToBase(kCFAllocatorDefault, (CFStringRef)path, kCFURLPOSIXPathStyle, isDir, (CFURLRef)baseURL);
-
-    if ([self class] == [NSURL class])
-    {
-        [self release];
-        return (NSURL *)url;
-    }
-
-    self = [super init];
-    if (self)
-    {
-        _reserved = (void *)url;
-    }
-    else if (url)
-    {
-        CFRelease(url);
-    }
-    return self;
+    CFURLRef url = CFURLCreateWithFileSystemPathRelativeToBase(kCFAllocatorDefault, (CFStringRef)path, kCFURLPOSIXPathStyle, isDir, [baseURL _cfurl]);
+    return [self _initWithOwnedCFURL:url];
 }
 
 - (id)initFileURLWithPath:(NSString *)path relativeToURL:(NSURL *)baseURL
@@ -148,21 +158,8 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (id)initFileURLWithFileSystemRepresentation:(const char *)path isDirectory:(BOOL)isDir relativeToURL:(NSURL *)baseURL
 {
-    if ([self class] == [NSURL class])
-    {
-        [self release];
-        self = (NSURL*) CFURLCreateFromFileSystemRepresentationRelativeToBase(kCFAllocatorDefault, (const UInt8 *)path, strlen(path), isDir, (CFURLRef)baseURL);
-    }
-    else
-    {
-        self = [super init];
-
-        if (self)
-        {
-            _reserved = (void *)CFURLCreateFromFileSystemRepresentationRelativeToBase(kCFAllocatorDefault, (const UInt8 *)path, strlen(path), isDir, (CFURLRef)baseURL);
-        }
-    }
-    return self;
+    CFURLRef url = CFURLCreateFromFileSystemRepresentationRelativeToBase(kCFAllocatorDefault, (const UInt8 *)path, strlen(path), isDir, [baseURL _cfurl]);
+    return [self _initWithOwnedCFURL:url];
 }
 
 + (id)allocWithZone:(NSZone *)zone
@@ -428,6 +425,11 @@ OBJC_PROTOCOL_IMPL_PUSH
         }
         relative = [coder decodeObject];
     }
+    if (![relative isKindOfClass:[NSString class]] || (base != nil && ![base isKindOfClass:[NSURL class]]))
+    {
+        [self release];
+        return nil;
+    }
     return [self initWithString:relative relativeToURL:base];
 }
 
@@ -642,21 +644,8 @@ OBJC_PROTOCOL_IMPL_POP
 OBJC_PROTOCOL_IMPL_PUSH
 - (id)initWithString:(NSString *)string relativeToURL:(NSURL *)url
 {
-    if ([self class] == [NSURL class])
-    {
-		[self release];
-        self = (NSURL*)CFURLCreateWithString(kCFAllocatorDefault, (CFStringRef)string, [url _cfurl]);
-    }
-    else
-    {
-        self = [super init];
-
-        if (self)
-        {
-            _reserved = (void *)CFURLCreateWithString(kCFAllocatorDefault, (CFStringRef)string, (CFURLRef)url);
-        }
-    }
-    return self;
+    CFURLRef cfurl = CFURLCreateWithString(kCFAllocatorDefault, (CFStringRef)string, [url _cfurl]);
+    return [self _initWithOwnedCFURL:cfurl];
 }
 OBJC_PROTOCOL_IMPL_POP
 
