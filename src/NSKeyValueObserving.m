@@ -1616,6 +1616,16 @@ static BOOL __NSKeyValueCheckObservationInfoForPendingNotification(NSObject *ori
     return result;                                                            // Also this is probably why observationInfo is opaque (other than because there's no user-useful methods on it besides -description).
 }
 
+// The release callback of the array can free the entry's observer or observable, whose -dealloc may run nested KVO on this
+// same array while CFArray is still mid-removal. Keep the entry alive across the removal and drop that reference after.
+static void _NSKVORemovePendingNotificationAtIndex(CFMutableArrayRef pendingNotifications, CFIndex index)
+{
+    NSKVOPendingNotificationInfo *pendingNotification = (NSKVOPendingNotificationInfo *)CFArrayGetValueAtIndex(pendingNotifications, index);
+    _NSKVOPendingNotificationRetain(NULL, pendingNotification);
+    CFArrayRemoveValueAtIndex(pendingNotifications, index);
+    _NSKVOPendingNotificationRelease(NULL, pendingNotification);
+}
+
 BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *key, NSKeyValueObservance **outObservance, NSKeyValueChangeDetails *outChangeDetails, NSKeyValueForwardingValues *outForwardingValues, id *outKeyOrKeys, NSKVOPopNotificationResult *result)
 {
     NSInteger cursor = result->pendingNotificationCount;
@@ -1626,7 +1636,7 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
     else
     {
         BOOL temp = result->relevantNotification->reserved;
-        CFArrayRemoveValueAtIndex(result->pendingNotifications, result->relevantNotificationIndex);
+        _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, result->relevantNotificationIndex);
         if (temp)
         {
             #warning TODO: This return breaks having multiple observers of the same object & key. Work out what it's meant to do!
@@ -1668,7 +1678,7 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
                 // Removing the entry releases the array's reference; when that is the last one the entry is freed, so
                 // read the count first.
                 BOOL freedByRemoval = pendingNotification->retainCount <= 1;
-                CFArrayRemoveValueAtIndex(result->pendingNotifications, cursor);
+                _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, cursor);
                 if (freedByRemoval)
                 {
                     continue;
