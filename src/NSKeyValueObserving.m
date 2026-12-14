@@ -96,49 +96,80 @@ static inline NSKeyValueObservingTSD *NSGetOrCreateThreadSpecificKVOStruct()
 
 // ---- KVOD diagnostic instrumentation (diag/kvo-pending-trace only; never merge) ----
 #include <stdarg.h>
+#include <os/lock.h>
+extern mach_port_t pthread_mach_thread_np(pthread_t);
 extern int backtrace(void **buffer, int size);
 extern char **backtrace_symbols(void *const *buffer, int size);
 
-static int kvod_lines;
 static int kvod_anomalies;
 static int kvod_first_anomaly_done;
 
-static void kvod_log(int anomaly, const char *fmt, ...)
+// Last KVOD_RING lines kept in fixed buffers (no malloc); dumped once at the first anomaly.
+#define KVOD_RING 400
+#define KVOD_LINE 256
+static char kvod_ring[KVOD_RING][KVOD_LINE];
+static unsigned long kvod_ring_n;
+static os_unfair_lock kvod_lock = OS_UNFAIR_LOCK_INIT;
+
+// Returns 1 if this call was the first anomaly (the ring was dumped).
+static int kvod_log(int anomaly, const char *fmt, ...)
 {
-    if (anomaly)
-    {
-        if (__atomic_fetch_add(&kvod_anomalies, 1, __ATOMIC_RELAXED) >= 20000) return; // runaway guard
-    }
-    else if (__atomic_fetch_add(&kvod_lines, 1, __ATOMIC_RELAXED) >= 4000)
-    {
-        return;
-    }
-    char buf[512];
+    char buf[KVOD_LINE - 16];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    fprintf(stderr, "KVOD %s%s\n", anomaly ? "ANOMALY " : "", buf);
+    os_unfair_lock_lock(&kvod_lock);
+    unsigned long n = kvod_ring_n++;
+    snprintf(kvod_ring[n % KVOD_RING], KVOD_LINE, "t%x %s%s", (unsigned)pthread_mach_thread_np(pthread_self()), anomaly ? "ANOMALY " : "", buf);
+    int first = 0;
+    if (anomaly)
+    {
+        first = (__atomic_exchange_n(&kvod_first_anomaly_done, 1, __ATOMIC_RELAXED) == 0);
+        if (first)
+        {
+            unsigned long start = n >= KVOD_RING ? n + 1 - KVOD_RING : 0;
+            for (unsigned long i = start; i <= n; i++)
+            {
+                fprintf(stderr, "KVOD RING %lu %s\n", i, kvod_ring[i % KVOD_RING]);
+            }
+        }
+        else if (__atomic_fetch_add(&kvod_anomalies, 1, __ATOMIC_RELAXED) < 20000)
+        {
+            fprintf(stderr, "KVOD %s\n", kvod_ring[n % KVOD_RING]);
+        }
+    }
+    os_unfair_lock_unlock(&kvod_lock);
+    return first;
 }
 
-static void kvod_backtrace(const char *where)
+// Frames go to the ring (anomaly=0) or straight to stderr after the ring dump (anomaly=1).
+static void kvod_backtrace(const char *where, int nframes, int anomaly)
 {
     void *frames[12];
-    int n = backtrace(frames, 12);
+    int n = backtrace(frames, nframes > 12 ? 12 : nframes);
     char **syms = backtrace_symbols(frames, n);
     for (int i = 0; i < n; i++)
     {
-        kvod_log(1, "BT %s #%d %s", where, i, syms ? syms[i] : "?");
+        char line[200];
+        snprintf(line, sizeof(line), "BT %s #%d %s", where, i, syms ? syms[i] : "?");
+        if (anomaly)
+        {
+            fprintf(stderr, "KVOD ANOMALY %s\n", line);
+        }
+        else
+        {
+            kvod_log(0, "%s", line);
+        }
     }
     free(syms);
 }
 
 static void kvod_anomaly(const char *what, const char *where, long idx, long count)
 {
-    kvod_log(1, "%s %s idx=%ld count=%ld", what, where, idx, count);
-    if (__atomic_exchange_n(&kvod_first_anomaly_done, 1, __ATOMIC_RELAXED) == 0)
+    if (kvod_log(1, "%s %s idx=%ld count=%ld", what, where, idx, count))
     {
-        kvod_backtrace(where);
+        kvod_backtrace(where, 12, 1);
     }
 }
 
@@ -1431,6 +1462,8 @@ void _NSKeyValueWillChange(id self, id keyOrKeys, BOOL keyOrKeysIsASet, NSKeyVal
 
 static void NSKeyValueObservingTSDDestroy(void *mem)
 {
+    kvod_log(0, "TSD-DESTROY pend=%ld", (long)(((NSKeyValueObservingTSD *)mem)->pendingNotifications ? CFArrayGetCount(((NSKeyValueObservingTSD *)mem)->pendingNotifications) : -1));
+    kvod_backtrace("tsd-destroy", 6, 0);
     free(mem);
 }
 
@@ -1597,6 +1630,7 @@ static inline void _NSKVOPendingNotificationRelease(CFAllocatorRef allocator, co
     [pendingNotification->changeDetails.extraData release];
     [pendingNotification->forwardingValues._field1 release];
     [pendingNotification->forwardingValues.recursedMutableDictionary release];
+    kvod_log(0, "FREE e=%p", pendingNotification);
     free(pendingNotification);
 }
 
@@ -1687,7 +1721,9 @@ void _NSKeyValueDidChange(NSObject *observable, id keyOrKeys, BOOL keyOrKeysIsAS
     id outKeyOrKeys = nil;
     while (popFn(observable, keyOrKeys, &outObservance, &fillDetails, &forwardingValues, &outKeyOrKeys, result))
     {
+        kvod_log(0, "DEP-B cnt=%ld", (long)CFArrayGetCount(result->pendingNotifications));
         [outObservance.property object:observable withObservance:outObservance didChangeValueForKeyOrKeys:outKeyOrKeys recurse:YES forwardingValues:forwardingValues];
+        kvod_log(0, "DEP-A cnt=%ld", (long)CFArrayGetCount(result->pendingNotifications));
         NSString *keyPath = [outObservance.property keyPath];
         BOOL isDifferent = NO;
         if (keyOrKeysIsASet == NO)
@@ -1696,7 +1732,9 @@ void _NSKeyValueDidChange(NSObject *observable, id keyOrKeys, BOOL keyOrKeysIsAS
         }
         NSKeyValueChangeDetails appliedDetails = {0}; // possibly the wrong struct here. 
         apply(&appliedDetails, observable, keyPath, isDifferent, outObservance.options, fillDetails);
+        kvod_log(0, "DLV-B obs=%p ocls=%s cls=%s key=%.40s cnt=%ld", outObservance.observer, object_getClassName(outObservance.observer), object_getClassName(observable), kvod_key(keyPath), (long)CFArrayGetCount(result->pendingNotifications));
         _NSKeyValueNotifyObserver(outObservance.observer, observable, outObservance.originalObservable, keyPath, appliedDetails, outObservance.context, NO);
+        kvod_log(0, "DLV-A cnt=%ld", (long)CFArrayGetCount(result->pendingNotifications));
     }
 }
 
@@ -1729,13 +1767,17 @@ static BOOL __NSKeyValueCheckObservationInfoForPendingNotification(NSObject *ori
 
 // The release callback of the array can free the entry's observer or observable, whose -dealloc may run nested KVO on this
 // same array while CFArray is still mid-removal. Keep the entry alive across the removal and drop that reference after.
-static void _NSKVORemovePendingNotificationAtIndex(CFMutableArrayRef pendingNotifications, CFIndex index)
+static void _NSKVORemovePendingNotificationAtIndex(CFMutableArrayRef pendingNotifications, CFIndex index, NSKVOPopNotificationResult *pop, NSString *popKey, const char *site)
 {
     kvod_check(pendingNotifications, "rm-before");
+    CFIndex before = CFArrayGetCount(pendingNotifications);
     NSKVOPendingNotificationInfo *pendingNotification = (NSKVOPendingNotificationInfo *)CFArrayGetValueAtIndex(pendingNotifications, index);
+    long elvl = pendingNotification ? (long)pendingNotification->recursionLevel : -1;
+    kvod_log(0, "RM %s idx=%ld before=%ld e=%p elvl=%ld poplvl=%ld popkey=%.40s", site, (long)index, (long)before, pendingNotification, elvl, (long)pop->recursionLevel, kvod_key(popKey));
     _NSKVOPendingNotificationRetain(NULL, pendingNotification);
     CFArrayRemoveValueAtIndex(pendingNotifications, index);
     _NSKVOPendingNotificationRelease(NULL, pendingNotification);
+    kvod_log(0, "RM-DONE %s after=%ld", site, (long)CFArrayGetCount(pendingNotifications));
     kvod_check(pendingNotifications, "rm-after");
 }
 
@@ -1747,7 +1789,7 @@ static void kvod_pre_remove(NSKVOPopNotificationResult *result, CFIndex index, N
     if (index >= count || index < 0)
     {
         kvod_log(1, "OOR %s idx=%ld count=%ld", tag, (long)index, (long)count);
-        kvod_backtrace("OOR");
+        kvod_backtrace("OOR", 12, 1);
     }
 }
 
@@ -1755,6 +1797,7 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
 {
     NSInteger cursor = result->pendingNotificationCount;
     kvod_check(result->pendingNotifications, "pop-enter");
+    kvod_log(0, "POPB lvl=%ld cls=%s key=%.40s cap=%ld cnt=%ld rel=%p relidx=%ld", (long)result->recursionLevel, object_getClassName(observable), kvod_key(key), (long)result->pendingNotificationCount, (long)CFArrayGetCount(result->pendingNotifications), result->relevantNotification, (long)result->relevantNotificationIndex);
     if (result->relevantNotification == NULL)
     {
         result->relevantNotificationIndex = cursor;
@@ -1763,7 +1806,7 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
     {
         BOOL temp = result->relevantNotification->reserved;
         kvod_pre_remove(result, result->relevantNotificationIndex, cursor, "first");
-        _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, result->relevantNotificationIndex);
+        _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, result->relevantNotificationIndex, result, key, "first");
         if (temp)
         {
             #warning TODO: This return breaks having multiple observers of the same object & key. Work out what it's meant to do!
@@ -1806,7 +1849,7 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
                 // read the count first.
                 BOOL freedByRemoval = pendingNotification->retainCount <= 1;
                 kvod_pre_remove(result, cursor, cursor, "scan");
-                _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, cursor);
+                _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, cursor, result, key, "scan");
                 if (freedByRemoval)
                 {
                     continue;
@@ -1815,6 +1858,7 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
             }
         }
     }
+    kvod_log(0, "POPE lvl=%ld ret=%d cnt=%ld relidx=%ld", (long)result->recursionLevel, (int)success, (long)CFArrayGetCount(result->pendingNotifications), (long)result->relevantNotificationIndex);
     return success;
 }
 
