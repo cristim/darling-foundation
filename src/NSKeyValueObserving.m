@@ -93,6 +93,108 @@ static inline NSKeyValueObservingTSD *NSGetOrCreateThreadSpecificKVOStruct()
     return threadSpecificKVOStruct;
 }
 
+
+// ---- KVOD diagnostic instrumentation (diag/kvo-pending-trace only; never merge) ----
+#include <stdarg.h>
+extern int backtrace(void **buffer, int size);
+extern char **backtrace_symbols(void *const *buffer, int size);
+
+static int kvod_lines;
+static int kvod_anomalies;
+static int kvod_first_anomaly_done;
+
+static void kvod_log(int anomaly, const char *fmt, ...)
+{
+    if (anomaly)
+    {
+        if (__atomic_fetch_add(&kvod_anomalies, 1, __ATOMIC_RELAXED) >= 20000) return; // runaway guard
+    }
+    else if (__atomic_fetch_add(&kvod_lines, 1, __ATOMIC_RELAXED) >= 4000)
+    {
+        return;
+    }
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "KVOD %s%s\n", anomaly ? "ANOMALY " : "", buf);
+}
+
+static void kvod_backtrace(const char *where)
+{
+    void *frames[12];
+    int n = backtrace(frames, 12);
+    char **syms = backtrace_symbols(frames, n);
+    for (int i = 0; i < n; i++)
+    {
+        kvod_log(1, "BT %s #%d %s", where, i, syms ? syms[i] : "?");
+    }
+    free(syms);
+}
+
+static void kvod_anomaly(const char *what, const char *where, long idx, long count)
+{
+    kvod_log(1, "%s %s idx=%ld count=%ld", what, where, idx, count);
+    if (__atomic_exchange_n(&kvod_first_anomaly_done, 1, __ATOMIC_RELAXED) == 0)
+    {
+        kvod_backtrace(where);
+    }
+}
+
+static void kvod_check(CFArrayRef arr, const char *where)
+{
+    if (arr == NULL) return;
+    CFIndex count = CFArrayGetCount(arr);
+    for (CFIndex i = 0; i < count; i++)
+    {
+        NSKVOPendingNotificationInfo *e = (NSKVOPendingNotificationInfo *)CFArrayGetValueAtIndex(arr, i);
+        if (e == NULL)
+        {
+            kvod_anomaly("NULL", where, (long)i, (long)count);
+        }
+        else if (e->retainCount <= 0 || e->retainCount > 1000000)
+        {
+            kvod_anomaly("BADRC", where, (long)i, (long)count);
+        }
+    }
+}
+
+static const char *kvod_key(id key)
+{
+    if (key == nil) return "(nil)";
+    if ([key isKindOfClass:[NSString class]]) return [(NSString *)key UTF8String] ?: "(null)";
+    return "(set)";
+}
+
+static CFMutableArrayRef kvod_thread_pending(void)
+{
+    NSKeyValueObservingTSD *tsd = pthread_getspecific(_NSGetKVOPthreadKey());
+    return tsd ? tsd->pendingNotifications : NULL;
+}
+
+// Logs when this thread's pending array is non-empty at a dealloc / observer-removal point, and how many entries mention obj.
+static void kvod_pending_note(const char *where, id obj, const char *cls)
+{
+    CFMutableArrayRef arr = kvod_thread_pending();
+    if (arr == NULL) return;
+    CFIndex count = CFArrayGetCount(arr);
+    if (count <= 0) return;
+    long refs = 0;
+    for (CFIndex i = 0; i < count; i++)
+    {
+        NSKVOPendingNotificationInfo *e = (NSKVOPendingNotificationInfo *)CFArrayGetValueAtIndex(arr, i);
+        if (e != NULL && (e->originalObservable == obj || e->observer == obj)) refs++;
+    }
+    kvod_log(0, "PENDNOTE %s obj=%p cls=%s pend=%ld refs=%ld", where, obj, cls, (long)count, refs);
+}
+
+static void kvod_didchange(int site, NSObject *obj, id key, long pendingCount, long level)
+{
+    kvod_log(0, "DC site=%d pend=%ld lvl=%ld cls=%s key=%.40s", site, pendingCount, level, object_getClassName(obj), kvod_key(key));
+}
+// ---- end KVOD ----
+
 static CFArrayCallBacks _NSKVOPendingNotificationArrayCallbacks;
 
 @implementation NSObject (NSKeyValueObserverNotification)
@@ -136,6 +238,7 @@ static CFArrayCallBacks _NSKVOPendingNotificationArrayCallbacks;
                 .observance = nil,
                 .recursionLevel = kvoTSD->recursionLevel
             };
+            kvod_didchange(1, self, key, (long)pendingCount, (long)kvoTSD->recursionLevel);
             _NSKeyValueDidChange(self, key, 0, &_NSKeyValueDidChangeBySetting, &_NSKeyValuePopPendingNotificationPerThread, &result);
         }
         --kvoTSD->recursionLevel;
@@ -186,6 +289,7 @@ static CFArrayCallBacks _NSKVOPendingNotificationArrayCallbacks;
                 .observance = nil,
                 .recursionLevel = kvoTSD->recursionLevel
             };
+            kvod_didchange(2, self, key, (long)pendingCount, (long)kvoTSD->recursionLevel);
             _NSKeyValueDidChange(self, key, 0, &_NSKeyValueDidChangeByOrderedToManyMutation, &_NSKeyValuePopPendingNotificationPerThread, &result);
         }
         --kvoTSD->recursionLevel;
@@ -236,6 +340,7 @@ static CFArrayCallBacks _NSKVOPendingNotificationArrayCallbacks;
                 .observance = nil,
                 .recursionLevel = kvoTSD->recursionLevel
             };
+            kvod_didchange(3, self, key, (long)pendingCount, (long)kvoTSD->recursionLevel);
             _NSKeyValueDidChange(self, key, 0, &_NSKeyValueDidChangeBySetMutation, &_NSKeyValuePopPendingNotificationPerThread, &result);
         }
         --kvoTSD->recursionLevel;
@@ -653,6 +758,7 @@ static void NSKeyValueRaiseUnregistered(NSObject *receiver, NSObject *observer, 
 // Additional tests will be needed to confirm this behavior. If this IS the case, we should file a radar, and (ugh) attempt to duplicate the bug. 
 - (void)_removeObserver:(NSObject *)observer forProperty:(NSKeyValueProperty *)property optionalObservance:(NSKeyValueObservance *)observance
 {
+    kvod_pending_note("removeObserver", self, object_getClassName(self));
     NSKeyValueContainerClass *containerClass = property.containerClass;
     NSKeyValueObservationInfo *observationInfo = __NSKeyValueRetainedObservationInfoForObject(self, containerClass);
     if (observationInfo == nil)
@@ -781,11 +887,13 @@ static void NSKVOForgetObservationInfoIfStillSet(id self, NSKeyValueObservationI
 
 static void NSKVODeallocate(id self, SEL _cmd)
 {
+    kvod_pending_note("dealloc-pre", self, object_getClassName(self));
     NSKeyValueObservationInfo *observationInfo = [[self observationInfo] retain];
     NSArray *observances = [[observationInfo observances] retain];
     struct objc_super super = {self, class_getSuperclass(object_getClass(self))};
     const char *name = object_getClassName(self);
     ((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&super, _cmd);
+    kvod_pending_note("dealloc-forget", self, name);
     NSKVOForgetObservationInfoIfStillSet(self, observationInfo);
     if (observances.count > 0)
     {
@@ -1540,6 +1648,7 @@ void _NSKeyValueDidChangeForObservance(NSObject *originalObservable, id dependen
                 .observance = observance,
                 .recursionLevel = threadSpecificKVOStruct->recursionLevel
             };
+            kvod_didchange(4, originalObservable, dependentValueKeyOrKeys, (long)pendingNotificationCount, (long)threadSpecificKVOStruct->recursionLevel);
             _NSKeyValueDidChange(originalObservable, dependentValueKeyOrKeys, dependentValueKeyOrKeysIsASet, &_NSKeyValueDidChangeBySetting, &_NSKeyValuePopPendingNotificationPerThread, &popResult);
         }
         --threadSpecificKVOStruct->recursionLevel;
@@ -1566,6 +1675,8 @@ void _NSKeyValuePushPendingNotificationsPerThread(NSObject *originalObservable, 
     pendingNotification->recursionLevel = kvoTSD->recursionLevel;
     CFArrayAppendValue(kvoTSD->pendingNotifications, pendingNotification);
     _NSKVOPendingNotificationRelease(NULL, pendingNotification);
+    kvod_log(0, "PUSH e=%p lvl=%ld cnt=%ld cls=%s key=%.40s", pendingNotification, (long)kvoTSD->recursionLevel, (long)CFArrayGetCount(kvoTSD->pendingNotifications), object_getClassName(originalObservable), kvod_key(keyOrKeys));
+    kvod_check(kvoTSD->pendingNotifications, "push");
 }
 
 void _NSKeyValueDidChange(NSObject *observable, id keyOrKeys, BOOL keyOrKeysIsASet, NSKeyValueDidChangeApplyFunction apply, NSKeyValuePopPendingFunction popFn, NSKVOPopNotificationResult *result)
@@ -1620,15 +1731,30 @@ static BOOL __NSKeyValueCheckObservationInfoForPendingNotification(NSObject *ori
 // same array while CFArray is still mid-removal. Keep the entry alive across the removal and drop that reference after.
 static void _NSKVORemovePendingNotificationAtIndex(CFMutableArrayRef pendingNotifications, CFIndex index)
 {
+    kvod_check(pendingNotifications, "rm-before");
     NSKVOPendingNotificationInfo *pendingNotification = (NSKVOPendingNotificationInfo *)CFArrayGetValueAtIndex(pendingNotifications, index);
     _NSKVOPendingNotificationRetain(NULL, pendingNotification);
     CFArrayRemoveValueAtIndex(pendingNotifications, index);
     _NSKVOPendingNotificationRelease(NULL, pendingNotification);
+    kvod_check(pendingNotifications, "rm-after");
+}
+
+static void kvod_pre_remove(NSKVOPopNotificationResult *result, CFIndex index, NSInteger cursor, const char *tag)
+{
+    CFIndex count = CFArrayGetCount(result->pendingNotifications);
+    const void *at = (index >= 0 && index < count) ? CFArrayGetValueAtIndex(result->pendingNotifications, index) : NULL;
+    kvod_log(0, "POP %s lvl=%ld idx=%ld cnt=%ld cur=%ld rel=%p at=%p", tag, (long)result->recursionLevel, (long)index, (long)count, (long)cursor, result->relevantNotification, at);
+    if (index >= count || index < 0)
+    {
+        kvod_log(1, "OOR %s idx=%ld count=%ld", tag, (long)index, (long)count);
+        kvod_backtrace("OOR");
+    }
 }
 
 BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *key, NSKeyValueObservance **outObservance, NSKeyValueChangeDetails *outChangeDetails, NSKeyValueForwardingValues *outForwardingValues, id *outKeyOrKeys, NSKVOPopNotificationResult *result)
 {
     NSInteger cursor = result->pendingNotificationCount;
+    kvod_check(result->pendingNotifications, "pop-enter");
     if (result->relevantNotification == NULL)
     {
         result->relevantNotificationIndex = cursor;
@@ -1636,6 +1762,7 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
     else
     {
         BOOL temp = result->relevantNotification->reserved;
+        kvod_pre_remove(result, result->relevantNotificationIndex, cursor, "first");
         _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, result->relevantNotificationIndex);
         if (temp)
         {
@@ -1678,6 +1805,7 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
                 // Removing the entry releases the array's reference; when that is the last one the entry is freed, so
                 // read the count first.
                 BOOL freedByRemoval = pendingNotification->retainCount <= 1;
+                kvod_pre_remove(result, cursor, cursor, "scan");
                 _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, cursor);
                 if (freedByRemoval)
                 {
