@@ -25,6 +25,7 @@
 #import <Foundation/NSXPCConnection.h>
 #import "NSXPCConnectionInternal.h"
 #import "NSXPCInterfaceInternal.h"
+#import <objc/runtime.h>
 
 @implementation _NSXPCDistantObject
 
@@ -143,6 +144,14 @@
                                      interface: _remoteInterface
                                        options: NSXPCDistantObjectFlagSync
                                          error: handler] autorelease];
+}
+
+- (BOOL) conformsToProtocol: (Protocol *) protocol {
+    Protocol *remoteProtocol = [_remoteInterface protocol];
+    if (remoteProtocol != nil && protocol != nil && protocol_conformsToProtocol(remoteProtocol, protocol)) {
+        return YES;
+    }
+    return [super conformsToProtocol: protocol];
 }
 
 - (BOOL) respondsToSelector: (SEL) selector {

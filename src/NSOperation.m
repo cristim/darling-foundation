@@ -94,7 +94,7 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 
 @synthesize dependencies=_dependencies;
 
-// TODO: do something with the value
+// The value is stored and reported but not yet applied to scheduling.
 @synthesize qualityOfService = _qualityOfService;
 
 - (id)initWithOperation:(NSOperation *)operation
@@ -115,6 +115,7 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
         _completionBlock = NULL;
         _threadPriority = 0.5;
         _queuePriority = NSOperationQueuePriorityNormal;
+        _qualityOfService = NSQualityOfServiceDefault;
         _waiting_deps = 0;
         _effectivePriorityValue = 0;
         _queue = nil;
@@ -714,7 +715,7 @@ static char DarlingBarrierKey, DarlingProgressKey;
 
 @implementation NSOperationQueue
 
-// TODO: do something with the value
+// The value is stored and reported but not yet applied to scheduling.
 @synthesize qualityOfService = _qualityOfService;
 
 + (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key
@@ -745,6 +746,7 @@ static char DarlingBarrierKey, DarlingProgressKey;
             //main queue is special. it runs it's ops on the main thread
             [threadDictionary setObject:queue forKey:NSOperationQueueKey];
             queue->_isMainQueue = YES;
+            queue->_qualityOfService = NSQualityOfServiceUserInteractive;
             [queue setMaxConcurrentOperationCount:1];
             [queue setName:@"Main Operation Queue"];
         }
@@ -780,6 +782,7 @@ static char DarlingBarrierKey, DarlingProgressKey;
         _operations = [[NSMutableArray alloc] initWithCapacity:5];
         _maxConcurrentOperationCount = NSOperationQueueDefaultMaxConcurrentOperationCount;
         _isMainQueue = NO;
+        _qualityOfService = NSQualityOfServiceDefault;
     }
     return self;
 }
