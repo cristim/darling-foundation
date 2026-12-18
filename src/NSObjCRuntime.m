@@ -18,6 +18,26 @@ Class NSClassFromObject(id object)
     return [object class];
 }
 
+NSString *NSStringFromBOOL(BOOL value)
+{
+    return value ? @"YES" : @"NO";
+}
+
+// Observed on macOS 26.1 (probe X78b): "y"/"yes" in any case are YES, any other string is YES when its
+// integer value is not zero, nil is YES, and no whitespace is trimmed.
+BOOL NSBOOLFromString(NSString *string)
+{
+    if (string == nil)
+    {
+        return YES;
+    }
+    if ([string caseInsensitiveCompare:@"y"] == NSOrderedSame || [string caseInsensitiveCompare:@"yes"] == NSOrderedSame)
+    {
+        return YES;
+    }
+    return [string intValue] != 0;
+}
+
 NSString *NSStringFromSelector(SEL aSelector)
 {
     if (aSelector == NULL)
