@@ -853,11 +853,14 @@ static char DarlingBarrierKey, DarlingProgressKey;
         pthread_mutex_lock(&(otherQueue->_queuelock));
         [otherQueue willChangeValueForKey:@"operationCount"];
         [otherQueue willChangeValueForKey:@"operations"];
+        BOOL wasInFlight = ([otherQueue->_operations indexOfObjectIdenticalTo:op] != NSNotFound);
         [otherQueue->_operations removeObjectIdenticalTo:op];
         [otherQueue->_pendingOperations removeObjectIdenticalTo:op];
         [otherQueue didChangeValueForKey:@"operations"];
         [otherQueue didChangeValueForKey:@"operationCount"];
         pthread_mutex_unlock(&(otherQueue->_queuelock));
+        if (wasInFlight)
+            [otherQueue release]; // balances the retain taken when the scheduler moved op into _operations
     }
 
     NSOperation *barrier = objc_getAssociatedObject(self, &DarlingBarrierKey);
@@ -1027,6 +1030,8 @@ static char DarlingBarrierKey, DarlingProgressKey;
     if (wasQueued)
         [self _darlingProgressOperationFinished];
     [self _queueSchedulerRun];
+    if (wasQueued)
+        [self release]; // balances the in-flight retain from _schedulerRun; may deallocate the queue
 }
 
 //called when things need to happen.
@@ -1127,6 +1132,9 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
         {
             [_pendingOperations removeObjectIdenticalTo:op];
             [_operations addObject:op];
+            // In-flight work keeps the queue (and, through _operations, the operation) alive until
+            // _removeFinishedOperation: drops it; op->_queue is unretained.
+            [self retain];
             void (^start)(void) = ^{
                 NSOperation *o = [op retain];
                 NSMutableDictionary *threadDictionary = [[NSThread currentThread] threadDictionary];
