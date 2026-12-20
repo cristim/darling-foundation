@@ -1026,6 +1026,39 @@ static NSError *_NSErrorWithFilePathAndErrno(id path, int code)
     return [self copyItemAtPath:srcURL.path toPath:dstURL.path error:error];
 }
 
+- (BOOL)copyPath:(NSString *)src toPath:(NSString *)dest handler:(id)handler
+{
+    // GUESS: the documentation does not cover a nil path, so it is refused without consulting the handler.
+    if (src == nil || dest == nil)
+    {
+        return NO;
+    }
+
+    if ([handler respondsToSelector:@selector(fileManager:willProcessPath:)])
+    {
+        [handler fileManager:self willProcessPath:src];
+    }
+
+    NSError *error = nil;
+    if ([self copyItemAtPath:src toPath:dest error:&error])
+    {
+        return YES;
+    }
+
+    // A missing handler, or one without the error callback, makes the copy fail.
+    if (![handler respondsToSelector:@selector(fileManager:shouldProceedAfterError:)])
+    {
+        return NO;
+    }
+    // GUESS: the documentation gives no text for @"Error"; the localized description is used.
+    NSString *description = error.localizedDescription ?: @"The item could not be copied.";
+    return [handler fileManager:self shouldProceedAfterError:@{
+        @"Path": src,
+        @"Error": description,
+        @"ToPath": dest,
+    }];
+}
+
 - (NSData *)contentsAtPath:(NSString *)path
 {
     return [[[NSData alloc] initWithContentsOfFile:path] autorelease];
