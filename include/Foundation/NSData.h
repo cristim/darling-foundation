@@ -105,6 +105,23 @@ typedef NS_OPTIONS(NSUInteger, NSDataBase64DecodingOptions) {
 - (NSData *)base64EncodedDataWithOptions:(NSDataBase64EncodingOptions)options NS_AVAILABLE(10_9, 7_0);
 @end
 
+// The documentation names the four algorithms but not their integer values. The values below follow the order
+// LZFSE, LZ4, LZMA, Zlib and are a GUESS.
+typedef NS_ENUM(NSInteger, NSDataCompressionAlgorithm) {
+    NSDataCompressionAlgorithmLZFSE = 0,
+    NSDataCompressionAlgorithmLZ4   = 1,
+    NSDataCompressionAlgorithmLZMA  = 2,
+    NSDataCompressionAlgorithmZlib  = 3
+} API_AVAILABLE(macos(10.15), ios(13.0), watchos(6.0), tvos(13.0));
+
+@interface NSData (NSDataCompression)
+
+// Documented as optional (nil on failure); not marked nullable because this header has no nullability annotations at all.
+- (instancetype)compressedDataUsingAlgorithm:(NSDataCompressionAlgorithm)algorithm error:(NSError **)error API_AVAILABLE(macos(10.15), ios(13.0), watchos(6.0), tvos(13.0));
+- (instancetype)decompressedDataUsingAlgorithm:(NSDataCompressionAlgorithm)algorithm error:(NSError **)error API_AVAILABLE(macos(10.15), ios(13.0), watchos(6.0), tvos(13.0));
+
+@end
+
 @interface NSData (NSDeprecated)
 
 + (id)dataWithContentsOfMappedFile:(NSString *)path;
