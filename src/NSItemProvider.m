@@ -18,18 +18,18 @@
 */
 
 // NSItemProvider: registration of representations (data, file, item, object) and loading them back, from the public
-// header documentation. The provider holds its registrations in order; loading picks the first registration whose
-// type identifier conforms to the requested one.
+// header and the documentation. The provider keeps its registrations in order; a load picks the first registration
+// whose type identifier matches the requested one.
 //
 // QUIRK: representations are only visible inside this process (there is no inter-process transfer behind this
-// Foundation), so every visibility is treated as all; type identifier conformance is exact equality unless the
-// type identifier conformance is not evaluated (exact match only); the expected value class a load handler is told about is nil
-// (the real implementation reads it from the completion block's signature). Evidence tier: inference.
-// Test: tests/nsitemprovider.m
+// Foundation), so every visibility is treated as all. Type identifier conformance (public.png conforms to
+// public.image) is not evaluated: only exact equality matches. The expected value class a load handler is told about
+// is Nil (the real implementation reads it from the completion block's signature). Evidence tier: inference.
+// Test: tests/nsitemprovider-load-object.m
 
 #import <Foundation/Foundation.h>
+#import <dispatch/dispatch.h>
 
-NSString * const NSItemProviderPreferredImageSizeKey = @"NSItemProviderPreferredImageSizeKey";
 NSString * const NSExtensionJavaScriptPreprocessingResultsKey = @"NSExtensionJavaScriptPreprocessingResultsKey";
 NSString * const NSItemProviderErrorDomain = @"NSItemProviderErrorDomain";
 
@@ -60,16 +60,55 @@ typedef NS_ENUM(NSInteger, DarlingProviderKind) { DarlingProviderData, DarlingPr
 
 // Exact type identifier equality. QUIRK: conformance (public.png conforms to public.image) is not evaluated: the
 // system's UTTypeConformsTo needs the LaunchServices daemon, which a guest does not reliably have. Evidence tier:
-// inference. Test: tests/nsitemprovider.m
+// inference. Test: tests/nsitemprovider-load-object.m
 static BOOL DarlingTypeConforms(NSString *type, NSString *to)
 {
     return [type isEqualToString:to];
+}
+
+// The documented contract is that completion handlers run asynchronously on a background queue, whichever path
+// produced the result (including "no such representation" and handlers that complete inline). Each wrapper copies the
+// caller's handler and the result values (MRC: the dispatched block retains them) and hops to a global queue.
+// Evidence tier: Apple documentation. Test: tests/nsitemprovider-load-object.m
+static void DarlingAsync(void (^work)(void))
+{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), work);
+}
+
+typedef void (^DarlingDataDone)(NSData *, NSError *);
+typedef void (^DarlingInPlaceDone)(NSURL *, BOOL, NSError *);
+
+static DarlingDataDone DarlingAsyncData(DarlingDataDone handler)
+{
+    DarlingDataDone h = [[handler copy] autorelease];
+    return [[^(NSData *data, NSError *error) { DarlingAsync(^{ h(data, error); }); } copy] autorelease];
+}
+
+static DarlingInPlaceDone DarlingAsyncInPlace(DarlingInPlaceDone handler)
+{
+    DarlingInPlaceDone h = [[handler copy] autorelease];
+    return [[^(NSURL *url, BOOL inPlace, NSError *error) { DarlingAsync(^{ h(url, inPlace, error); }); } copy] autorelease];
+}
+
+// A nil handler stays nil-safe: the wrapper does nothing.
+static NSItemProviderCompletionHandler DarlingAsyncItem(NSItemProviderCompletionHandler handler)
+{
+    NSItemProviderCompletionHandler h = [[handler copy] autorelease];
+    return [[^(id<NSSecureCoding> item, NSError *error) { if (h) DarlingAsync(^{ h(item, error); }); } copy] autorelease];
 }
 
 static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *description)
 {
     return [NSError errorWithDomain:NSItemProviderErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey: description}];
 }
+
+@interface NSItemProvider ()
+{
+    NSMutableArray *_registrations;
+    NSString *_suggestedName;
+    NSItemProviderLoadHandler _previewImageHandler;
+}
+@end
 
 @implementation NSItemProvider
 
@@ -83,12 +122,14 @@ static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *des
 
 - (instancetype)initWithItem:(id<NSSecureCoding>)item typeIdentifier:(NSString *)typeIdentifier
 {
-    self = [self init];
-    if (self && typeIdentifier)
+    self = [super init];
+    if (!self)
+        return nil;
+    _registrations = [[NSMutableArray alloc] init];
+    if (typeIdentifier)
     {
-        id captured = [(id)item retain];
         [self registerItemForTypeIdentifier:typeIdentifier loadHandler:^(NSItemProviderCompletionHandler completionHandler, Class expectedClass, NSDictionary *options) {
-            completionHandler(captured, nil);
+            completionHandler(item, nil);
         }];
     }
     return self;
@@ -134,19 +175,31 @@ static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *des
 - (id)copyWithZone:(NSZone *)zone
 {
     NSItemProvider *copy = [[[self class] allocWithZone:zone] init];
-    [copy->_registrations addObjectsFromArray:_registrations];
-    [copy setSuggestedName:_suggestedName];
-    [copy setPreviewImageHandler:_previewImageHandler];
+    @synchronized(self)
+    {
+        [copy->_registrations addObjectsFromArray:_registrations];
+    }
+    [copy setSuggestedName:[self suggestedName]];
+    [copy setPreviewImageHandler:[self previewImageHandler]];
     return copy;
 }
 
-- (NSString *)suggestedName { return _suggestedName; }
+// The property is atomic: the getter hands back a retained-autoreleased value so a concurrent setter cannot free it.
+- (NSString *)suggestedName
+{
+    @synchronized(self)
+    {
+        return [[_suggestedName retain] autorelease];
+    }
+}
+
 - (void)setSuggestedName:(NSString *)name
 {
-    if (_suggestedName != name)
+    NSString *copied = [name copy];
+    @synchronized(self)
     {
         [_suggestedName release];
-        _suggestedName = [name copy];
+        _suggestedName = copied;
     }
 }
 
@@ -191,16 +244,15 @@ static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *des
 
 - (void)registerObject:(id<NSItemProviderWriting>)object visibility:(NSItemProviderRepresentationVisibility)visibility
 {
-    id<NSItemProviderWriting> captured = [(id)object retain];
     for (NSString *type in [object writableTypeIdentifiersForItemProvider])
     {
         [self registerDataRepresentationForTypeIdentifier:type visibility:visibility loadHandler:^NSProgress *(void (^completionHandler)(NSData *, NSError *)) {
-            return [captured loadDataWithTypeIdentifier:type forItemProviderCompletionHandler:completionHandler];
+            return [object loadDataWithTypeIdentifier:type forItemProviderCompletionHandler:completionHandler];
         }];
     }
 }
 
-- (void)registerObjectOfClass:(Class<NSItemProviderWriting>)aClass visibility:(NSItemProviderRepresentationVisibility)visibility loadHandler:(NSProgress *(^)(void (^)(id<NSItemProviderWriting>, NSError *)))loadHandler
+- (void)registerObjectOfClass:(Class<NSItemProviderWriting>)aClass visibility:(NSItemProviderRepresentationVisibility)visibility loadHandler:(NSProgress * _Nullable (^)(void (^completionHandler)(__kindof id<NSItemProviderWriting> _Nullable object, NSError * _Nullable error)))loadHandler
 {
     for (NSString *type in [(Class)aClass writableTypeIdentifiersForItemProvider])
     {
@@ -279,6 +331,7 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
 // or a file URL.
 - (NSProgress *)loadDataRepresentationForTypeIdentifier:(NSString *)typeIdentifier completionHandler:(void (^)(NSData *, NSError *))completionHandler
 {
+    completionHandler = DarlingAsyncData(completionHandler);
     _DarlingProviderEntry *e = [self _entryConformingTo:typeIdentifier kind:-1];
     if (!e)
     {
@@ -308,8 +361,11 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
 - (NSProgress *)_loadFileForType:(NSString *)typeIdentifier inPlace:(BOOL)wantInPlace handler:(void (^)(NSURL *, BOOL, NSError *))handler
 {
     _DarlingProviderEntry *e = [self _entryConformingTo:typeIdentifier kind:DarlingProviderFile];
-    if (e && (!wantInPlace || (e->fileOptions & NSItemProviderFileOptionOpenInPlace)))
-        return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { handler(url, url && (e->fileOptions & NSItemProviderFileOptionOpenInPlace), error); }));
+    if (e && wantInPlace && (e->fileOptions & NSItemProviderFileOptionOpenInPlace))
+    {
+        DarlingInPlaceDone asyncHandler = DarlingAsyncInPlace(handler);
+        return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { asyncHandler(url, url && (e->fileOptions & NSItemProviderFileOptionOpenInPlace), error); }));
+    }
     return [self loadDataRepresentationForTypeIdentifier:typeIdentifier completionHandler:^(NSData *data, NSError *error) {
         if (!data)
         {
@@ -340,14 +396,13 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
 
 - (void)loadItemForTypeIdentifier:(NSString *)typeIdentifier options:(NSDictionary *)options completionHandler:(NSItemProviderCompletionHandler)completionHandler
 {
+    NSItemProviderCompletionHandler done = DarlingAsyncItem(completionHandler);
     _DarlingProviderEntry *e = [self _entryConformingTo:typeIdentifier kind:-1];
     if (!e)
     {
-        if (completionHandler)
-            completionHandler(nil, DarlingProviderError(NSItemProviderItemUnavailableError, @"No item is registered for the type."));
+        done(nil, DarlingProviderError(NSItemProviderItemUnavailableError, @"No item is registered for the type."));
         return;
     }
-    NSItemProviderCompletionHandler done = completionHandler ?: ^(id item, NSError *error) {};
     switch (e->kind)
     {
         case DarlingProviderItem:
@@ -371,11 +426,15 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
     return NO;
 }
 
-- (NSProgress *)loadObjectOfClass:(Class<NSItemProviderReading>)aClass completionHandler:(void (^)(id<NSItemProviderReading>, NSError *))completionHandler
+- (NSProgress *)loadObjectOfClass:(Class<NSItemProviderReading>)aClass completionHandler:(void (^)(__kindof id<NSItemProviderReading> _Nullable object, NSError * _Nullable error))completionHandler
 {
-    for (NSString *type in [(Class)aClass readableTypeIdentifiersForItemProvider])
+    // GUESS: the documentation does not say how a load that matches no readable type fails; the unexpected-value-class
+    // error code is chosen here, not observed. The provider's own registration order decides which type is used
+    // (providers list the highest-fidelity representation first), not the class's order.
+    NSArray *readable = [(Class)aClass readableTypeIdentifiersForItemProvider];
+    for (NSString *type in [self registeredTypeIdentifiers])
     {
-        if (![self hasItemConformingToTypeIdentifier:type])
+        if (![readable containsObject:type])
             continue;
         return [self loadDataRepresentationForTypeIdentifier:type completionHandler:^(NSData *data, NSError *error) {
             if (!data)
@@ -388,28 +447,40 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
             completionHandler(object, object ? nil : (decodeError ?: DarlingProviderError(NSItemProviderUnexpectedValueClassError, @"The data could not be turned into an object.")));
         }];
     }
-    completionHandler(nil, DarlingProviderError(NSItemProviderUnexpectedValueClassError, @"No registered type can be read as the class."));
+    void (^handler)(id<NSItemProviderReading>, NSError *) = [[completionHandler copy] autorelease];
+    NSError *missing = DarlingProviderError(NSItemProviderUnexpectedValueClassError, @"No registered type can be read as the class.");
+    DarlingAsync(^{ handler(nil, missing); });
     return DarlingFinishedProgress(nil);
 }
 
 #pragma mark Preview
 
-- (NSItemProviderLoadHandler)previewImageHandler { return _previewImageHandler; }
+- (NSItemProviderLoadHandler)previewImageHandler
+{
+    @synchronized(self)
+    {
+        return [[_previewImageHandler retain] autorelease];
+    }
+}
+
 - (void)setPreviewImageHandler:(NSItemProviderLoadHandler)handler
 {
-    if (_previewImageHandler != handler)
+    NSItemProviderLoadHandler copied = [handler copy];
+    @synchronized(self)
     {
         [_previewImageHandler release];
-        _previewImageHandler = [handler copy];
+        _previewImageHandler = copied;
     }
 }
 
 - (void)loadPreviewImageWithOptions:(NSDictionary *)options completionHandler:(NSItemProviderCompletionHandler)completionHandler
 {
-    if (_previewImageHandler)
-        _previewImageHandler(completionHandler, Nil, options);
-    else if (completionHandler)
-        completionHandler(nil, DarlingProviderError(NSItemProviderItemUnavailableError, @"There is no preview image."));
+    NSItemProviderCompletionHandler done = DarlingAsyncItem(completionHandler);
+    NSItemProviderLoadHandler preview = [self previewImageHandler];
+    if (preview)
+        preview(done, Nil, options);
+    else
+        done(nil, DarlingProviderError(NSItemProviderItemUnavailableError, @"There is no preview image."));
 }
 
 @end

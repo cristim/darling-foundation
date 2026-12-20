@@ -53,6 +53,8 @@ DARLING_OPAQUE_STRING(NSInflectionConceptsKey)
 DARLING_OPAQUE_STRING(NSItemProviderOptionsDispatchModeKey)
 DARLING_OPAQUE_STRING(NSListItemDelimiterAttributeName)
 DARLING_OPAQUE_STRING_VALUE(NSLocaleCalendarIdentifier, @"calendar")
+// Value read through dlsym() on macOS 26.7.3 (black-box), as in darling-foundation master.
+DARLING_OPAQUE_STRING_VALUE(NSItemProviderPreferredImageSizeKey, @"NSItemProviderPreferredImageSize")
 DARLING_OPAQUE_STRING(NSMetadataItemContainerIdentifierKey)
 DARLING_OPAQUE_STRING(NSMetadataUbiquitousItemContainerDisplayNameKey)
 DARLING_OPAQUE_STRING(NSMetadataUbiquitousItemDownloadRequestedKey)
