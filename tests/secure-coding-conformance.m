@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // NSSecureCoding for the Foundation classes that macOS marks as secure coding:
