@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 // Copyright (C) 2026 Darling Team
 //
 // Guest test (manual; tests/ is not wired into the build) for -[NSXPCInterface classesForSelector:argumentIndex:ofReply:]:
