@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 #import <Foundation/Foundation.h>
 
 // The typed getters of NSValue must not copy a value longer than what they return.
