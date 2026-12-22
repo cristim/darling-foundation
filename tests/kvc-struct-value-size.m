@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 #import <Foundation/Foundation.h>
 #include <string.h>
 
