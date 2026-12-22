@@ -188,6 +188,7 @@
 %token TRUE_TOK
 %token FALSE_TOK
 %token SELF
+%token SUBQUERY
 
 %token FIRST
 %token LAST
@@ -256,6 +257,7 @@ Expression:
   BinaryExpression                        { $$ = $1; }
 | IDENTIFIER LPAREN RPAREN                { $$ = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier($1, 0) argumentArray:[NSArray array]] autorelease]; }
 | IDENTIFIER LPAREN ExpressionList RPAREN { $$ = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier($1, [$3 count]) argumentArray:$3] autorelease]; }
+| SUBQUERY LPAREN Expression COMMA Variable COMMA Predicate RPAREN { $$ = [NSExpression expressionForSubquery:$3 usingIteratorVariable:$5 predicate:$7]; }
 | Variable ASSIGN Expression              { $$ = [[[NSVariableAssignmentExpression alloc] initWithAssignmentVariable:$1 expression:$3] autorelease]; }
 | KeypathExpression                       { $$ = $1; }
 | ValueExpression                         { $$ = $1; }
@@ -326,18 +328,34 @@ static NSFunctionExpression *binaryFunc(SEL selector, NSExpression *lhs, NSExpre
 
 static NSExpression *concatKeypathExpressions(NSExpression *lhs, NSExpression *rhs)
 {
-    NSString *keyPath;
+    NSExpression *operand = lhs;
+    NSString *keyPath = [rhs keyPath];
 
     if ([lhs isKindOfClass:[NSSelfExpression class]])
     {
-        keyPath = [rhs keyPath];
+        operand = nil;
     }
-    else
+    else if ([lhs isKindOfClass:[NSKeyPathExpression class]])
     {
-        keyPath = [NSString stringWithFormat:@"%@.%@", [lhs keyPath], [rhs keyPath]];
+        // Extend an existing key path; it keeps its own operand (self, or e.g. a variable).
+        operand = [lhs operand];
+        keyPath = [NSString stringWithFormat:@"%@.%@", [[(NSKeyPathExpression *)lhs pathExpression] keyPath], keyPath];
+        if ([operand isKindOfClass:[NSSelfExpression class]])
+        {
+            operand = nil;
+        }
     }
 
-    return [NSExpression expressionForKeyPath:keyPath];
+    if (operand == nil)
+    {
+        return [NSExpression expressionForKeyPath:keyPath];
+    }
+
+    // Any other left side (variable, function, constant, ...) is the operand the key path applies to.
+    NSExpression *pathExpression = [NSExpression _newKeyPathExpressionForString:keyPath];
+    NSExpression *result = [[[NSKeyPathExpression alloc] initWithOperand:operand andKeyPath:pathExpression] autorelease];
+    [pathExpression release];
+    return result;
 }
 
 static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount)
@@ -366,6 +384,8 @@ static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount)
     return NSSelectorFromString(name);
 }
 
+static __thread NSString *currentFormat;
+
 void predicate_error(yyscan_t scanner, argBlock args, NSPredicate **predicate, const char *error)
 {
     _parsePredicateError(error);
@@ -373,7 +393,9 @@ void predicate_error(yyscan_t scanner, argBlock args, NSPredicate **predicate, c
 
 void _parsePredicateError(const char *error)
 {
-    [NSException raise:NSInvalidArgumentException format:@"Error parsing predicate format: %s", error];
+    NSString *reason = [NSString stringWithFormat:@"Unable to parse the format string \"%@\"", currentFormat ?: @""];
+    NSDictionary *info = @{ @"_NSPredicateParserErrorDescription": [NSString stringWithUTF8String:error] };
+    [[NSException exceptionWithName:NSInvalidArgumentException reason:reason userInfo:info] raise];
 }
 
 static NSPredicate *parsePredicate(NSString *format, argBlock args)
@@ -409,12 +431,12 @@ static NSPredicate *parsePredicate(NSString *format, argBlock args)
     _predicate_lexer_create(formatBytes, &lexer, &state);
 
     NSPredicate *predicate = nil;
-    @try
-    {
+    NSString *previousFormat = currentFormat;
+    currentFormat = format;
+    @try {
         predicate_parse(lexer, args, &predicate);
-    }
-    @finally
-    {
+    } @finally {
+        currentFormat = previousFormat;
         _predicate_lexer_destroy(lexer, state);
     }
 
