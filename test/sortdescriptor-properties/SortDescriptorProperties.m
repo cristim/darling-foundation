@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -lobjc
 #import <Foundation/Foundation.h>
 #include <objc/runtime.h>
 #include <stdio.h>
