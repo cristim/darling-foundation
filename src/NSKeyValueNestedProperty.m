@@ -23,6 +23,20 @@ static BOOL _NSKeyValueNestedIsCollection(NSObject *nextObject)
     return [nextObject isKindOfClass:[NSArray class]] || [nextObject isKindOfClass:[NSSet class]] || [nextObject isKindOfClass:[NSOrderedSet class]];
 }
 
+// TEMPORARY DIAGNOSTIC (darling#4068), local commit, never pushed: log once per key path when a collection is expanded.
+static void _NSKeyValueNestedLogCollectionOnce(NSString *keyPath, NSObject *value)
+{
+    static NSMutableSet *seen;
+    @synchronized([NSObject class])
+    {
+        if (seen == nil) seen = [[NSMutableSet alloc] init];
+        if ([seen containsObject:keyPath]) return;
+        [seen addObject:keyPath];
+    }
+    NSLog(@"KVO4068 nested add expands collection: keyPath=%@ valueClass=%@ kind=%@", keyPath, NSStringFromClass([value class]),
+        [value isKindOfClass:[NSArray class]] ? @"NSArray" : ([value isKindOfClass:[NSSet class]] ? @"NSSet" : @"other"));
+}
+
 static NSArray *_NSKeyValueNestedObservables(NSObject *nextObject)
 {
     if (nextObject == nil)
@@ -121,6 +135,7 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
         additionInfoPtr->originalObservable = object;
         additionInfoPtr->observance = observance;
         NSObject *firstLevel = [object valueForKey:self.relationshipKey];
+        if (_NSKeyValueNestedIsCollection(firstLevel)) _NSKeyValueNestedLogCollectionOnce(self.keyPath, firstLevel);
         for (NSObject *observable in _NSKeyValueNestedObservables(firstLevel))
         {
             [observable addObserver:observance forKeyPath:self.keyPathFromRelatedObject options:newOptions context:newContext]; //this is the scariest line of code I think I've written yet
@@ -203,6 +218,7 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
         additionInfoPtr->observance = observance;
 
         NSObject *nextObject = [object valueForKey:self.relationshipKey];
+        if (_NSKeyValueNestedIsCollection(nextObject)) _NSKeyValueNestedLogCollectionOnce(self.keyPath, nextObject);
         for (NSObject *observable in _NSKeyValueNestedObservables(nextObject))
         {
             [observable addObserver:observance forKeyPath:self.keyPathFromRelatedObject options:newOptions context:newContext];
