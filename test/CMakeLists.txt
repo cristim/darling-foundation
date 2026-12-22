@@ -1,4 +1,6 @@
+add_subdirectory(sortdescriptor-properties)
 add_subdirectory(nsxpc-launchd-service)
 add_subdirectory(header-shapes)
 add_subdirectory(keyed-unarchiver-delegate)
 add_subdirectory(kvo-dealloc-observation-info)
+add_subdirectory(predicate-subquery)
