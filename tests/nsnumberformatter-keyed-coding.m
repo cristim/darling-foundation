@@ -38,7 +38,7 @@ static NSNumberFormatter *roundTrip(NSNumberFormatter *formatter)
 }
 @end
 
-// Writes the zero part of a format and localizesFormat the way macOS 26.7.3 does.
+// Writes the zero part of a format and localizesFormat the way macOS 26.7.3 does for the 10.0 behavior.
 @interface MacFormatter : NibFormatter
 @end
 
@@ -46,7 +46,7 @@ static NSNumberFormatter *roundTrip(NSNumberFormatter *formatter)
 - (void)encodeWithCoder:(NSCoder *)coder
 {
     [coder encodeObject:@{@"positiveFormat": @"#,##0.00", @"negativeFormat": @"(#,##0.00)",
-        @"attributedStringForZero": [[[NSAttributedString alloc] initWithString:@"zero"] autorelease]}
+        @"attributedStringForZero": [[[NSAttributedString alloc] initWithString:@"don't #1" attributes:@{@"Mark": @"x"}] autorelease]}
                  forKey:@"NS.attributes"];
     [coder encodeBool:YES forKey:@"NS.localized"];
 }
@@ -128,9 +128,7 @@ int main(void)
         [three setFormat:@"#,##0.00;zero;(#,##0.00)"];
         [three setLocalizesFormat:YES];
         KeyReader *keys = readKeys(three);
-        id zero = [keys->attributes objectForKey:@"attributedStringForZero"];
-        expect([zero isKindOfClass:[NSAttributedString class]] && [[zero string] isEqualToString:@"zero"],
-            @"the zero part is an attributed string");
+        expect([[keys->attributes objectForKey:@"zeroSymbol"] isEqual:@"zero"], @"the zero part is the zero symbol");
         expect([keys->attributes objectForKey:@"zeroFormat"] == nil && [keys->attributes objectForKey:@"localizesFormat"] == nil,
             @"no names of our own");
         expect([keys->localized isEqual:@YES], @"localizesFormat is beside the attributes");
@@ -141,8 +139,9 @@ int main(void)
 
         [NSKeyedArchiver setClassName:@"NSNumberFormatter" forClass:[MacFormatter class]];
         NSNumberFormatter *mac = roundTrip((id)[[[MacFormatter alloc] init] autorelease]);
-        expect([[mac format] isEqualToString:@"#,##0.00;zero;(#,##0.00)"] && [mac localizesFormat], @"the macOS layout decodes");
-        expect([[mac stringFromNumber:@0] isEqualToString:@"zero"], @"the decoded zero part applies");
+        expect([[mac format] isEqualToString:@"#,##0.00;don't #1;(#,##0.00)"] && [mac localizesFormat], @"the macOS layout decodes");
+        expect([[mac stringFromNumber:@0] isEqualToString:@"don't #1"], @"the decoded zero part applies");
+        expect([[mac textAttributesForZero] isEqual:@{@"Mark": @"x"}], @"the zero part keeps its attributes");
 
         if (failures != 0)
         {
