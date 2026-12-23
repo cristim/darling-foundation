@@ -134,6 +134,8 @@ int main(void)
     SCALED(Power, horsepower, 1e9, horsepower);
     SCALED(Volume, kiloliters, 1e-3, kiloliters);
     SCALED(Speed, knots, 5000, knots);
+    // the name of another dimension's unit
+    SCALED(Speed, meters, 5000, meters);
 
     for (size_t s = 0; s < NSMF_COUNT(NSMFScales); s++)
     {
