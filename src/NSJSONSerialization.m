@@ -150,7 +150,8 @@
         NSStringEncoding encoding = [self findEncodingFromData:data withBOMSkipLength:&bom];
         if (encoding != NSUTF8StringEncoding)
         {
-            NSString *str = [[NSString alloc] initWithBytes:[data bytes] length:[data length] encoding:encoding];
+            NSString *str = [[NSString alloc] initWithBytes:(const char *)[data bytes] + bom length:[data length] - bom encoding:encoding];
+            bom = 0;
             data = [str dataUsingEncoding:NSUTF8StringEncoding];
             [str release];
             if (data == nil)
@@ -168,13 +169,8 @@
 - (NSStringEncoding)findEncodingFromData:(NSData *)data withBOMSkipLength:(NSUInteger *)bomLength
 {
     NSStringEncoding encoding = NSUTF8StringEncoding;
-    uint32_t BOM;
 
-    if ([data length] > 4)
-    {
-        [data getBytes:&BOM length:4];
-        _NSDetectEncodingFromBOM(BOM, &encoding, bomLength);
-    }
+    _NSDetectEncodingFromBOM([data bytes], [data length], &encoding, bomLength);
 
     return encoding;
 }
