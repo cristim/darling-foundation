@@ -7,6 +7,7 @@
 
 #import <CoreFoundation/CFNumberFormatter.h>
 #import <Foundation/NSNumberFormatter.h>
+#import <Foundation/NSAttributedString.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSError.h>
@@ -135,7 +136,6 @@ static void copyArchivedAttributes(NSDictionary *source, NSMutableDictionary *de
         { @"usesSignificantDigits", (id)kCFNumberFormatterUseSignificantDigits },
         { @"zeroSymbol", (id)kCFNumberFormatterZeroSymbol },
         { @"generatesDecimalNumbers", @"generatesDecimalNumbers" },
-        { @"localizesFormat", @"localizesFormat" },
         { @"maximum", @"maximum" },
         { @"minimum", @"minimum" },
         { @"negativeFormat", @"negativeFormat" },
@@ -147,7 +147,6 @@ static void copyArchivedAttributes(NSDictionary *source, NSMutableDictionary *de
         { @"textAttributesForPositiveInfinity", @"textAttributesForPositiveInfinity" },
         { @"textAttributesForPositiveValues", @"textAttributesForPositiveValues" },
         { @"textAttributesForZero", @"textAttributesForZero" },
-        { @"zeroFormat", @"zeroFormat" },
         { @"formattingContext", @"formattingContext" },
         { @"minimumGroupingDigits", @"minimumGroupingDigits" },
         { @"partialStringValidationEnabled", @"partialStringValidationEnabled" },
@@ -214,6 +213,15 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
     {
         NSDictionary *attributes = [coder decodeObjectForKey:@"NS.attributes"];
         copyArchivedAttributes(attributes, _attributes, NO);
+        id zero = [attributes objectForKey:@"attributedStringForZero"];
+        if ([zero isKindOfClass:[NSAttributedString class]])
+        {
+            [self _setAttribute:@"zeroFormat" toPattern:[zero string]];
+        }
+        if ([coder containsValueForKey:@"NS.localized"])
+        {
+            [self setLocalizesFormat:[coder decodeBoolForKey:@"NS.localized"]];
+        }
         [self _clearFormatter];
         return self;
     }
@@ -293,6 +301,13 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
     }
     NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
     copyArchivedAttributes(_attributes, attributes, YES);
+    // macOS 26.7.3 keeps the zero part of a format as an attributed string, and localizesFormat beside the attributes.
+    NSString *zero = [_attributes objectForKey:@"zeroFormat"];
+    if (zero != nil)
+    {
+        [attributes setObject:[[[NSAttributedString alloc] initWithString:zero] autorelease] forKey:@"attributedStringForZero"];
+    }
+    [coder encodeBool:[self localizesFormat] forKey:@"NS.localized"];
     [coder encodeObject:attributes forKey:@"NS.attributes"];
 }
 
