@@ -8,6 +8,8 @@
 #import "NSBOMEncoding.h"
 
 #import <Foundation/NSString.h>
+#include <CoreFoundation/CFByteOrder.h>
+#include <string.h>
 
 struct BOMEncoding {
     uint32_t BOM;
