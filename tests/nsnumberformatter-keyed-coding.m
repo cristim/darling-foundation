@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 #import <Foundation/Foundation.h>
 
 // Keyed archives of number formatters (VibeDarling/darling#876).
