@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -DDARLING=1
 // Guest test: NSScriptClassDescription, public API only. Build without ARC. Cases that the public
 // documentation does not define expect the implementation's own conservative choice.
 #import <Foundation/Foundation.h>
@@ -19,13 +20,9 @@
 @end
 @implementation CDPlain
 @end
-@interface CDElsewhere : CDBase
+@interface CDAlone : NSObject
 @end
-@implementation CDElsewhere
-@end
-@interface CDBoth : CDBase
-@end
-@implementation CDBoth
+@implementation CDAlone
 @end
 
 static int fails;
@@ -33,7 +30,11 @@ static int fails;
 
 static NSScriptClassDescription *describe(NSString *suite, NSString *name, id declaration)
 {
-    return [[[NSScriptClassDescription alloc] initWithSuiteName:suite className:name dictionary:declaration] autorelease];
+    NSScriptClassDescription *description =
+        [[[NSScriptClassDescription alloc] initWithSuiteName:suite className:name dictionary:declaration] autorelease];
+    if (description != nil)
+        [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] registerClassDescription:description];
+    return description;
 }
 
 // A declaration with every optional entry present and well typed, with one value replaced (nil removes it).
@@ -50,6 +51,19 @@ static NSDictionary *declarationWith(NSString *key, id value)
     else
         [declaration removeObjectForKey:key];
     return declaration;
+}
+
+static void testInitRegistersNothing(void)
+{
+    NSScriptSuiteRegistry *registry = [NSScriptSuiteRegistry sharedScriptSuiteRegistry];
+    NSArray *before = [registry suiteNames];
+    NSScriptClassDescription *d = [[[NSScriptClassDescription alloc] initWithSuiteName:@"CDAloneSuite"
+        className:@"CDAlone" dictionary:declarationWith(@"AppleEventCode", @"cdAl")] autorelease];
+    CHECK(d != nil, @"init succeeds");
+    CHECK([registry classDescriptionsInSuite:@"CDAloneSuite"] == nil, @"init alone lists no class");
+    CHECK([[registry suiteNames] isEqual:before], @"init alone adds no suite");
+    CHECK([registry classDescriptionWithAppleEventCode:'cdAl'] == nil, @"init alone: not found by code");
+    CHECK([NSScriptClassDescription classDescriptionForClass:[CDAlone class]] == nil, @"init alone: not found by class");
 }
 
 static void testAccessors(void)
@@ -77,9 +91,12 @@ static void testRejections(void)
     CHECK(describe(nil, @"CDBad", good) == nil, @"nil suite name");
     CHECK(describe(@"CDRejected", nil, good) == nil, @"nil class name");
     CHECK(describe(@"CDRejected", @"CDBad", nil) == nil, @"nil declaration");
+#ifdef DARLING
+    // macOS accepts or raises for these arguments of the wrong type; Darling answers nil.
     CHECK(describe((NSString *)[NSNumber numberWithInt:1], @"CDBad", good) == nil, @"suite name that is not a string");
     CHECK(describe(@"CDRejected", (NSString *)[NSNumber numberWithInt:1], good) == nil, @"class name that is not a string");
     CHECK(describe(@"CDRejected", @"CDBad", @"text") == nil, @"declaration that is not a dictionary");
+#endif
 
     NSNumber *number = [NSNumber numberWithInt:1];
     NSDictionary *badEntry = [NSDictionary dictionaryWithObject:number forKey:@"x"];
@@ -156,31 +173,22 @@ static void testOwnEntries(void)
 static void testClassDescriptionForClass(void)
 {
     NSScriptClassDescription *base = subclassOf(@"CDLookup", @"CDBase", nil);
+    CHECK([NSScriptClassDescription classDescriptionForClass:[CDBase class]] == nil
+          && [NSClassDescription classDescriptionForClass:[CDBase class]] == nil,
+          @"registering with the suite registry does not make it findable by class");
+
     NSScriptClassDescription *derived = subclassOf(@"CDLookup", @"CDDerived", @"CDBase");
-    CHECK([NSScriptClassDescription classDescriptionForClass:[CDDerived class]] == derived, @"the class's own");
+    [NSClassDescription registerClassDescription:derived forClass:[CDDerived class]];
+    CHECK([NSScriptClassDescription classDescriptionForClass:[CDDerived class]] == derived,
+          @"one registered with NSClassDescription");
     CHECK([NSScriptClassDescription classDescriptionForClass:[CDUndescribed class]] == derived,
           @"the first scriptable superclass");
     CHECK([NSScriptClassDescription classDescriptionForClass:[NSValue class]] == nil, @"no scriptable class");
 
+    [NSClassDescription registerClassDescription:base forClass:[CDBase class]];
     [NSClassDescription registerClassDescription:[[[NSClassDescription alloc] init] autorelease] forClass:[CDPlain class]];
     CHECK([NSScriptClassDescription classDescriptionForClass:[CDPlain class]] == base,
           @"a description that is not a script class description is passed over");
-    NSScriptClassDescription *elsewhere = subclassOf(@"CDLookup", @"CDNotAClassName", nil);
-    [NSClassDescription registerClassDescription:elsewhere forClass:[CDElsewhere class]];
-    CHECK([NSScriptClassDescription classDescriptionForClass:[CDElsewhere class]] == elsewhere,
-          @"one registered with NSClassDescription only");
-
-    NSScriptClassDescription *older = subclassOf(@"CDLookup", @"CDNeitherAClassName", nil);
-    NSScriptClassDescription *known = subclassOf(@"CDLookup", @"CDBoth", nil);
-    [NSClassDescription registerClassDescription:older forClass:[CDBoth class]];
-    CHECK([NSScriptClassDescription classDescriptionForClass:[CDBoth class]] == known,
-          @"the registry's description comes before one registered with NSClassDescription");
-
-    NSScriptClassDescription *later = subclassOf(@"CDLater", @"CDDerived", nil);
-    CHECK([NSScriptClassDescription classDescriptionForClass:[CDDerived class]] == later, @"the latest registered");
-    [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] registerClassDescription:derived];
-    CHECK([NSScriptClassDescription classDescriptionForClass:[CDDerived class]] == later,
-          @"registering the same object again changes nothing");
 }
 
 static NSDictionary *property(NSString *type, NSString *code)
@@ -333,6 +341,7 @@ int main(void)
 {
     @autoreleasepool {
         @try {
+            testInitRegistersNothing();
             testAccessors();
             testRejections();
             testSuperclass();

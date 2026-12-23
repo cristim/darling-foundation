@@ -145,8 +145,11 @@ static NSDictionary *parseProperties(NSDictionary *entries, NSUInteger section, 
     for (NSUInteger section = 0; section < kSectionCount; section++)
         _state->properties[section] = [parseProperties([classDeclaration objectForKey:kSections[section]], section, className) retain];
 
-    // Last, so that a failed init registers nothing.
-    [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] registerClassDescription:self];
+    // QUIRK: registers nothing, although Apple's page says the new description is registered with the
+    // application's suite registry:
+    // https://developer.apple.com/documentation/foundation/nsscriptclassdescription/init(suitename:classname:dictionary:)
+    // Evidence: black-box observation (tier 2) on macOS 26.7.3 (25G342), a fresh process per case,
+    // https://github.com/cristim/darling/actions/runs/51258301777. Test: tests/nsscriptclassdescription.m.
     return self;
 }
 
@@ -399,9 +402,9 @@ static NSDictionary *propertyInChain(NSArray *chain, NSString *key)
     // No lock is held here: NSClassDescription posts its notification under its own lock.
     NSScriptSuiteRegistry *registry = [NSScriptSuiteRegistry sharedScriptSuiteRegistry];
     for (; aClass != Nil; aClass = class_getSuperclass(aClass)) {
-        // GUESS: the registry is asked before NSClassDescription.
-        NSScriptClassDescription *description = [registry _latestClassDescriptionNamed:NSStringFromClass(aClass)
-                                                                            excluding:nil];
+        // GUESS: the classes of loaded suites are found by name, so that a class which appears after its suite
+        // was loaded is found too, and before what NSClassDescription has.
+        NSScriptClassDescription *description = [registry _loadedClassDescriptionNamed:NSStringFromClass(aClass)];
         if (description != nil)
             return description;
         NSClassDescription *other = [NSClassDescription classDescriptionForClass:aClass];

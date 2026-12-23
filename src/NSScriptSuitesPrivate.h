@@ -14,6 +14,8 @@ FourCharCode _NSScriptFourCharCode(id string);
 @end
 
 @interface NSScriptSuiteRegistry (NSScriptSuitesPrivate)
+// The latest description of a class name that came from a loaded suite.
+- (NSScriptClassDescription *)_loadedClassDescriptionNamed:(NSString *)name;
 // The latest registered description of a class name in any suite, other than the excluded one.
 - (NSScriptClassDescription *)_latestClassDescriptionNamed:(NSString *)name excluding:(NSScriptClassDescription *)excluded;
 // Resolves "Suite.Class" or an unqualified name as written in a declaration of the given suite.

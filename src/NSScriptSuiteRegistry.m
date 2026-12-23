@@ -24,6 +24,7 @@ struct _NSScriptSuiteRegistryState {
     NSMutableArray *suiteNames;          // in first-seen order
     NSMutableDictionary *classesBySuite; // suite name -> class name -> description
     NSMutableArray *descriptions;        // the same descriptions, in registration order
+    NSMutableDictionary *loadedClasses;  // class name -> latest description loaded from a suite
     NSMutableDictionary *suiteCodes;     // suite name -> code, for loaded definitions
     NSMutableDictionary *suiteBundles;   // suite name -> bundle it was loaded from, if any
     NSMutableArray *deferred;            // during the first load: registrations NSClassDescription has yet to get
@@ -66,7 +67,7 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
     // NSClassDescription has its own lock, under which an observer may call this method, so it is told only
     // now.
     for (NSScriptClassDescription *description in deferred)
-        [registry _registerLatestClassDescriptionNamed:[description className]];
+        [registry _registerLoadedClassDescriptionNamed:[description className]];
     return registry;
 }
 
@@ -122,6 +123,7 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
         _state->suiteNames = [[NSMutableArray alloc] init];
         _state->classesBySuite = [[NSMutableDictionary alloc] init];
         _state->descriptions = [[NSMutableArray alloc] init];
+        _state->loadedClasses = [[NSMutableDictionary alloc] init];
         _state->suiteCodes = [[NSMutableDictionary alloc] init];
         _state->suiteBundles = [[NSMutableDictionary alloc] init];
     }
@@ -135,6 +137,7 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
         [_state->suiteNames release];
         [_state->classesBySuite release];
         [_state->descriptions release];
+        [_state->loadedClasses release];
         [_state->suiteCodes release];
         [_state->suiteBundles release];
         free(_state);
@@ -208,11 +211,15 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
     for (NSString *className in classes) {
         NSScriptClassDescription *description = [[NSScriptClassDescription alloc]
             initWithSuiteName:suiteName className:className dictionary:[classes objectForKey:className]];
-        if (description == nil)
+        if (description == nil) {
             NSLog(@"NSScriptSuiteRegistry: skipped class %@ of suite %@", className, suiteName);
-        // The init registered it with the shared registry.
-        else if ([NSScriptSuiteRegistry sharedScriptSuiteRegistry] != self)
-            [self registerClassDescription:description];
+        } else {
+            NSScriptSuiteRegistry *shared = [NSScriptSuiteRegistry sharedScriptSuiteRegistry];
+            [shared registerClassDescription:description];
+            if (shared != self)
+                [self registerClassDescription:description];
+            [shared _makeFindableByClass:description];
+        }
         [description release];
     }
 
@@ -279,34 +286,51 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
     }
 
     @synchronized (self) {
-        // GUESS: a suite known only through a class description's init is listed too.
         NSMutableDictionary *classes = [self _classesOfSuite:suiteName];
         NSScriptClassDescription *replaced = [classes objectForKey:className];
         if (replaced == classDescription)
             return;
         if (replaced != nil)
             [_state->descriptions removeObjectIdenticalTo:replaced];
+        // Not registered with NSClassDescription: on macOS 26.7.3 (25G342) this method does not make
+        // +classDescriptionForClass: of either class find the description.
         [classes setObject:classDescription forKey:className];
         [_state->descriptions addObject:classDescription];
+    }
+}
+
+// Lets a class of a loaded suite be found by class. GUESS: what macOS does for loaded suites was not measured.
+- (void)_makeFindableByClass:(NSScriptClassDescription *)description
+{
+    NSString *name = [description className];
+    @synchronized (self) {
+        [_state->loadedClasses setObject:description forKey:name];
         if (_state->deferred != nil) {
-            [_state->deferred addObject:classDescription];
+            [_state->deferred addObject:description];
             return;
         }
     }
-    [self _registerLatestClassDescriptionNamed:className];
+    [self _registerLoadedClassDescriptionNamed:name];
 }
 
 // Tells NSClassDescription the latest description of a class name. Another thread may register one between
 // reading it and telling, and be overwritten, so it is read again afterwards. Call without the lock.
-- (void)_registerLatestClassDescriptionNamed:(NSString *)name
+- (void)_registerLoadedClassDescriptionNamed:(NSString *)name
 {
-    NSScriptClassDescription *latest = [self _latestClassDescriptionNamed:name excluding:nil];
+    NSScriptClassDescription *latest = [self _loadedClassDescriptionNamed:name];
     NSScriptClassDescription *told;
     do {
         told = latest;
         registerWithClassDescription(told);
-        latest = [self _latestClassDescriptionNamed:name excluding:nil];
+        latest = [self _loadedClassDescriptionNamed:name];
     } while (latest != told);
+}
+
+- (NSScriptClassDescription *)_loadedClassDescriptionNamed:(NSString *)name
+{
+    @synchronized (self) {
+        return [[[_state->loadedClasses objectForKey:name] retain] autorelease];
+    }
 }
 
 - (NSDictionary *)classDescriptionsInSuite:(NSString *)suiteName
