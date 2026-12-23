@@ -173,6 +173,18 @@ CF_PRIVATE
 @end
 
 
+@implementation NSLocale (NSLocaleLanguageContext)
+
+// Undocumented; Font Book of macOS 26 sends it. GUESS from the name: the display name of a language identifier.
+// The type and meaning of context are unknown, so it is not used.
+- (NSString *)localizedStringForLanguage:(NSString *)language context:(NSInteger)context
+{
+    return [self localizedStringForLocaleIdentifier:language];
+}
+
+@end
+
+
 @implementation NSAutoLocale
 
 + (BOOL)supportsSecureCoding
