@@ -17,7 +17,6 @@ typedef NS_OPTIONS(NSUInteger, NSMeasurementFormatterUnitOptions) {
     NSFormattingUnitStyle _unitStyle;
     NSLocale *_locale;
     NSNumberFormatter *_numberFormatter;
-    BOOL _usesDefaultNumberFormatter;
 }
 
 @property NSMeasurementFormatterUnitOptions unitOptions;

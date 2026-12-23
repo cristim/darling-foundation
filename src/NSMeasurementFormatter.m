@@ -14,17 +14,22 @@
 #import "NSMeasurementFormatterRules.h"
 
 // A number formatter in decimal style, which is what a measurement formatter starts with.
-static NSNumberFormatter *newDefaultNumberFormatter(void)
+static NSNumberFormatter *newDefaultNumberFormatter(NSLocale *locale)
 {
     NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
+    [formatter setLocale:locale];
     [formatter setNumberStyle:NSNumberFormatterDecimalStyle];
     return formatter;
 }
 
+static NSUnit *unitNamed(const char *className, const char *name)
+{
+    return [objc_getClass(className) performSelector:sel_registerName(name)];
+}
+
 static NSUnit *unitAtIndex(NSUInteger i)
 {
-    Class dimension = objc_getClass(NSMFUnits[i].className);
-    return [dimension performSelector:sel_registerName(NSMFUnits[i].name)];
+    return unitNamed(NSMFUnits[i].className, NSMFUnits[i].name);
 }
 
 // The index in NSMFUnits of a predefined unit, or NSNotFound.
@@ -85,8 +90,7 @@ static NSUInteger indexOfMeasureUnit(UAMeasureUnit measureUnit)
     {
         _unitStyle = NSFormattingUnitStyleMedium;
         _locale = [[NSLocale currentLocale] copy];
-        _numberFormatter = newDefaultNumberFormatter();
-        _usesDefaultNumberFormatter = YES;
+        _numberFormatter = newDefaultNumberFormatter(_locale);
     }
     return self;
 }
@@ -98,38 +102,20 @@ static NSUInteger indexOfMeasureUnit(UAMeasureUnit measureUnit)
     {
         _unitOptions = [coder decodeIntegerForKey:@"NS.unitOptions"];
         _unitStyle = [coder decodeIntegerForKey:@"NS.unitStyle"];
-        BOOL isDefault = [coder decodeBoolForKey:@"NS.usesDefaultNumberFormatter"];
-        NSNumberFormatter *numberFormatter = [coder decodeObjectOfClass:[NSNumberFormatter class] forKey:@"NS.numberFormatter"];
-        // NSNumberFormatter restores nothing from a keyed archive yet (darling-foundation#407),
-        // which would leave the default formatter without its style.
-        if (numberFormatter != nil && !(isDefault && [numberFormatter numberStyle] == NSNumberFormatterNoStyle))
-        {
-            [_numberFormatter release];
-            _numberFormatter = [numberFormatter copy];
-            _usesDefaultNumberFormatter = isDefault;
-        }
-        NSLocale *locale = [coder decodeObjectOfClass:[NSLocale class] forKey:@"NS.locale"];
-        [self setLocale:locale];
+        [self setLocale:[coder decodeObjectOfClass:[NSLocale class] forKey:@"NS.locale"]];
+        [self setNumberFormatter:[coder decodeObjectOfClass:[NSNumberFormatter class] forKey:@"NS.numberFormatter"]];
     }
     return self;
 }
 
-// The keys are Darling's own: the archive is not meant to be read by macOS.
+// The keys are Darling's own: the archive is not meant to be read by macOS. A secure archive raises, as on
+// macOS, because NSNumberFormatter does not support secure coding.
 - (void)encodeWithCoder:(NSCoder *)coder
 {
     [coder encodeInteger:_unitOptions forKey:@"NS.unitOptions"];
     [coder encodeInteger:_unitStyle forKey:@"NS.unitStyle"];
     [coder encodeObject:_locale forKey:@"NS.locale"];
-    // A secure archive raises on a class without secure coding, which NSNumberFormatter still is.
-    // The formatter is then left out, and decoding gives the default one.
-    Class numberFormatterClass = [_numberFormatter class];
-    if (![coder requiresSecureCoding]
-        || ([_numberFormatter conformsToProtocol:@protocol(NSSecureCoding)]
-            && [(id)numberFormatterClass supportsSecureCoding]))
-    {
-        [coder encodeObject:_numberFormatter forKey:@"NS.numberFormatter"];
-    }
-    [coder encodeBool:_usesDefaultNumberFormatter forKey:@"NS.usesDefaultNumberFormatter"];
+    [coder encodeObject:_numberFormatter forKey:@"NS.numberFormatter"];
 }
 
 - (void)dealloc
@@ -144,16 +130,13 @@ static NSUInteger indexOfMeasureUnit(UAMeasureUnit measureUnit)
     return _locale;
 }
 
+// Setting the locale also replaces the number formatter by a default one, as on macOS.
 - (void)setLocale:(NSLocale *)locale
 {
     NSLocale *old = _locale;
     _locale = [locale ?: [NSLocale currentLocale] copy];
     [old release];
-    // Numbers follow the formatter's locale until the caller supplies a number formatter.
-    if (_usesDefaultNumberFormatter)
-    {
-        [_numberFormatter setLocale:_locale];
-    }
+    [self setNumberFormatter:nil];
 }
 
 - (NSNumberFormatter *)numberFormatter
@@ -164,12 +147,7 @@ static NSUInteger indexOfMeasureUnit(UAMeasureUnit measureUnit)
 - (void)setNumberFormatter:(NSNumberFormatter *)numberFormatter
 {
     NSNumberFormatter *old = _numberFormatter;
-    _numberFormatter = numberFormatter != nil ? [numberFormatter copy] : newDefaultNumberFormatter();
-    _usesDefaultNumberFormatter = numberFormatter == nil;
-    if (_usesDefaultNumberFormatter)
-    {
-        [_numberFormatter setLocale:_locale];
-    }
+    _numberFormatter = numberFormatter != nil ? [numberFormatter copy] : newDefaultNumberFormatter(_locale);
     [old release];
 }
 
@@ -179,47 +157,49 @@ static NSUInteger indexOfMeasureUnit(UAMeasureUnit measureUnit)
     copy->_unitOptions = _unitOptions;
     copy->_unitStyle = _unitStyle;
     [copy setLocale:_locale];
-    // Not through the setter: a copy of the default formatter is still the default one.
+    // Not through the setter: on macOS a copy shares the number formatter.
     [copy->_numberFormatter release];
-    copy->_numberFormatter = [_numberFormatter copy];
-    copy->_usesDefaultNumberFormatter = _usesDefaultNumberFormatter;
+    copy->_numberFormatter = [_numberFormatter retain];
     return copy;
 }
 
-// Converts to the unit the locale prefers for this dimension, if CLDR names one that NSUnit has,
-// and sets `row` to that unit's entry in NSMFUnits.
-- (NSMeasurement *)_measurementInPreferredUnit:(NSMeasurement *)measurement row:(NSUInteger *)row
+// Converts to the unit that is shown without NSMeasurementFormatterUnitOptionsProvidedUnit and sets `row` to
+// its entry in NSMFUnits. Returns nil if neither the unit nor its dimension's base unit has an ICU name. `scales` is
+// set to NO when the locale prefers two units together, as stone and pound: then macOS does not scale either.
+- (NSMeasurement *)_measurementInPreferredUnit:(NSMeasurement *)measurement row:(NSUInteger *)row scales:(BOOL *)scales
 {
+    NSUnit *unit = [measurement unit];
+    if (![unit isKindOfClass:[NSDimension class]])
+    {
+        return measurement;
+    }
+    NSUInteger base = indexOfUnit([[unit class] baseUnit]);
+    NSUInteger shown = *row != NSNotFound ? *row : base;
+    if (shown == NSNotFound)
+    {
+        return nil;
+    }
     for (NSUInteger i = 0; i < NSMF_CATEGORY_COUNT; i++)
     {
-        const NSMFCategory *category = &NSMFCategories[i];
-        Class dimension = objc_getClass(category->className);
-        if (![[measurement unit] isKindOfClass:dimension])
+        if (![unit isKindOfClass:objc_getClass(NSMFCategories[i].className)])
         {
             continue;
         }
-        // A subclass with a base unit of its own cannot be converted.
-        if (![measurement canBeConvertedToUnit:[dimension baseUnit]])
-        {
-            break;
-        }
-        NSUInteger provided = indexOfUnit([measurement unit]);
-        double unitSize = [[(NSDimension *)[measurement unit] converter] baseUnitValueFromValue:1.0];
         UAMeasureUnit preferred;
-        if (!NSMFPreferredUnit(category, [[_locale localeIdentifier] UTF8String],
-                               provided != NSNotFound ? (long)NSMFUnits[provided].unit : -1, unitSize, &preferred))
+        *scales = NSMFPreferredUnit(&NSMFCategories[i], [[_locale localeIdentifier] UTF8String], &preferred) != 0;
+        if (*scales)
         {
-            break;
+            // NSUnit has no liters per kilometer, which some regions prefer
+            NSUInteger found = indexOfMeasureUnit(preferred);
+            shown = found != NSNotFound ? found : base;
         }
-        NSUInteger found = indexOfMeasureUnit(preferred);
-        if (found == NSNotFound)
-        {
-            break;
-        }
-        *row = found;
-        return [measurement measurementByConvertingToUnit:unitAtIndex(found)];
     }
-    return measurement;
+    if (shown == *row)
+    {
+        return measurement;
+    }
+    *row = shown;
+    return [measurement measurementByConvertingToUnit:unitAtIndex(shown)];
 }
 
 - (NSMeasurement *)_measurementInNaturalUnit:(NSMeasurement *)measurement row:(NSUInteger *)row
@@ -228,15 +208,13 @@ static NSUInteger indexOfMeasureUnit(UAMeasureUnit measureUnit)
     {
         return measurement;
     }
-    Class dimension = objc_getClass(NSMFUnits[*row].className);
-    double baseValue = [[measurement measurementByConvertingToUnit:[dimension baseUnit]] doubleValue];
-    UAMeasureUnit natural = NSMFNaturalUnit(NSMFUnits[*row].unit, baseValue);
-    if (natural == NSMFUnits[*row].unit)
-    {
-        return measurement;
-    }
-    *row = indexOfMeasureUnit(natural);
-    return [measurement measurementByConvertingToUnit:unitAtIndex(*row)];
+    const char *className = NSMFUnits[*row].className;
+    double baseValue = [[measurement measurementByConvertingToUnit:[objc_getClass(className) baseUnit]] doubleValue];
+    const char *natural = NSMFNaturalUnit(className, NSMFUnits[*row].name, baseValue);
+    NSUnit *unit = unitNamed(className, natural);
+    // some have no ICU name and are shown with their symbol, as the kilovolt
+    *row = indexOfUnit(unit);
+    return [unit isEqual:[measurement unit]] ? measurement : [measurement measurementByConvertingToUnit:unit];
 }
 
 // An ICU number format that shows the digits the number formatter shows, from which the measure
@@ -267,19 +245,26 @@ static NSUInteger indexOfMeasureUnit(UAMeasureUnit measureUnit)
     {
         return nil;
     }
-    // The row of NSMFUnits to format with; a preferred unit keeps its own, such as food calories.
-    NSUInteger index = NSNotFound;
+    // The row of NSMFUnits to format with, or NSNotFound for a unit that ICU cannot name.
+    NSUInteger index = indexOfUnit([measurement unit]);
+    BOOL scales = (_unitOptions & NSMeasurementFormatterUnitOptionsNaturalScale) != 0, single = YES;
     if (!(_unitOptions & NSMeasurementFormatterUnitOptionsProvidedUnit))
     {
-        measurement = [self _measurementInPreferredUnit:measurement row:&index];
+        measurement = [self _measurementInPreferredUnit:measurement row:&index scales:&single];
+        if (measurement == nil)
+        {
+            return @"";
+        }
     }
-    if (index == NSNotFound)
-    {
-        index = indexOfUnit([measurement unit]);
-    }
-    if (_unitOptions & NSMeasurementFormatterUnitOptionsNaturalScale)
+    if (scales && single)
     {
         measurement = [self _measurementInNaturalUnit:measurement row:&index];
+    }
+    // ICU's teaspoon and such are the US ones, so an imperial one is converted.
+    if (index != NSNotFound && indexOfMeasureUnit(NSMFUnits[index].unit) != index)
+    {
+        index = indexOfMeasureUnit(NSMFUnits[index].unit);
+        measurement = [measurement measurementByConvertingToUnit:unitAtIndex(index)];
     }
     double value = [measurement doubleValue];
     NSString *number = [_numberFormatter stringFromNumber:[NSNumber numberWithDouble:value]];
@@ -294,7 +279,7 @@ static NSUInteger indexOfMeasureUnit(UAMeasureUnit measureUnit)
 
     UAMeasureUnit measureUnit = NSMFUnits[index].unit;
     if ((_unitOptions & NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit)
-        && (measureUnit == UAMEASUNIT_TEMPERATURE_CELSIUS || measureUnit == UAMEASUNIT_TEMPERATURE_FAHRENHEIT))
+        && strcmp(NSMFUnits[index].className, "NSUnitTemperature") == 0)
     {
         measureUnit = UAMEASUNIT_TEMPERATURE_GENERIC;
     }

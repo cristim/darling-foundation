@@ -8,74 +8,49 @@ static int failures;
 #define EXPECT(condition) \
     do { if (!(condition)) { printf("FAIL line %d: %s\n", __LINE__, #condition); failures++; } } while (0)
 
-static const NSMFCategory *categoryNamed(const char *name)
+static const NSMFCategory *categoryOf(const char *className)
 {
     for (size_t i = 0; i < NSMF_CATEGORY_COUNT; i++)
     {
-        if (strcmp(NSMFCategories[i].category, name) == 0)
+        if (strcmp(NSMFCategories[i].className, className) == 0)
         {
             return &NSMFCategories[i];
         }
     }
-    printf("FAIL: no category %s\n", name);
+    printf("FAIL: no category for %s\n", className);
     exit(1);
 }
 
-// Stands in for ICU's lookup, with the CLDR preferences of the 001 and US locales that are used here.
-// A variant a category does not have, as a large temperature, gets 001's general unit.
+// Stands in for ICU's lookup, with the CLDR preferences of the locales and usages that are used here.
 int32_t uameasfmt_getUnitsForUsage(const char *locale, const char *category, const char *usage,
                                    UAMeasureUnit *units, int32_t capacity, UErrorCode *status)
 {
-    static const struct {
-        const char *category;
-        const char *usage;
-        UAMeasureUnit world, us;
-    } table[] = {
-        {"length", "", UAMEASUNIT_LENGTH_METER, UAMEASUNIT_LENGTH_FOOT},
-        {"length", "large", UAMEASUNIT_LENGTH_KILOMETER, UAMEASUNIT_LENGTH_MILE},
-        {"length", "small", UAMEASUNIT_LENGTH_CENTIMETER, UAMEASUNIT_LENGTH_INCH},
-        {"mass", "", UAMEASUNIT_MASS_KILOGRAM, UAMEASUNIT_MASS_POUND},
-        {"mass", "large", UAMEASUNIT_MASS_METRIC_TON, UAMEASUNIT_MASS_TON},
-        {"mass", "small", UAMEASUNIT_MASS_GRAM, UAMEASUNIT_MASS_OUNCE},
-        {"temperature", "", UAMEASUNIT_TEMPERATURE_CELSIUS, UAMEASUNIT_TEMPERATURE_FAHRENHEIT},
-        {"volume", "", UAMEASUNIT_VOLUME_LITER, UAMEASUNIT_VOLUME_GALLON},
-        {"volume", "large", UAMEASUNIT_VOLUME_CUBIC_KILOMETER, UAMEASUNIT_VOLUME_CUBIC_MILE},
-        {"speed", "road-travel", UAMEASUNIT_SPEED_KILOMETER_PER_HOUR, UAMEASUNIT_SPEED_MILE_PER_HOUR},
-        {"energy", "person-usage", UAMEASUNIT_ENERGY_KILOCALORIE, UAMEASUNIT_ENERGY_FOODCALORIE},
-        {"consumption", "vehicle-fuel", UAMEASUNIT_CONSUMPTION_LITER_PER_100_KILOMETERs,
-         UAMEASUNIT_CONSUMPTION_MILE_PER_GALLON},
-    };
-    int general = -1;
-    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++)
+    (void)capacity;
+    if (strcmp(category, "length") == 0 && usage != NULL && strcmp(usage, "road") == 0)
     {
-        if (strcmp(table[i].category, category) != 0)
-        {
-            continue;
-        }
-        if (strcmp(table[i].usage, usage ? usage : "") == 0)
-        {
-            units[0] = strcmp(locale, "en_US") == 0 ? table[i].us : table[i].world;
-            return 1;
-        }
-        if (table[i].usage[0] == '\0')
-        {
-            general = (int)i;
-        }
+        units[0] = strcmp(locale, "de_DE") == 0 ? UAMEASUNIT_LENGTH_KILOMETER : UAMEASUNIT_LENGTH_MILE;
+        return 1;
     }
-    if (general >= 0 && usage != NULL)
+    if (strcmp(category, "mass") == 0 && usage != NULL && strcmp(usage, "person") == 0)
     {
-        units[0] = table[general].world;
+        if (strcmp(locale, "en_GB") == 0)
+        {
+            units[0] = UAMEASUNIT_MASS_STONE;
+            units[1] = UAMEASUNIT_MASS_POUND;
+            return 2;
+        }
+        units[0] = strcmp(locale, "de_DE") == 0 ? UAMEASUNIT_MASS_KILOGRAM : UAMEASUNIT_MASS_POUND;
         return 1;
     }
     *status = U_ILLEGAL_ARGUMENT_ERROR;
     return 0;
 }
 
-// The preferred unit of a unit of `size` base units, or -1.
-static long preferred(const char *category, const char *locale, long provided, double size)
+// The unit a dimension is converted to, or -1 for none.
+static long preferred(const char *className, const char *locale)
 {
     UAMeasureUnit unit;
-    return NSMFPreferredUnit(categoryNamed(category), locale, provided, size, &unit) ? (long)unit : -1;
+    return NSMFPreferredUnit(categoryOf(className), locale, &unit) ? (long)unit : -1;
 }
 
 int main(void)
@@ -95,38 +70,85 @@ int main(void)
         printf("id %s %s %d\n", NSMFUnits[i].className, NSMFUnits[i].name, (int)NSMFUnits[i].unit);
     }
 
-    // a preferred unit is kept whatever its size
-    EXPECT(preferred("length", "de_DE", UAMEASUNIT_LENGTH_METER, 1) == UAMEASUNIT_LENGTH_METER);
-    EXPECT(preferred("length", "en_US", UAMEASUNIT_LENGTH_FOOT, 0.3048) == UAMEASUNIT_LENGTH_FOOT);
-    EXPECT(preferred("length", "en_US", UAMEASUNIT_LENGTH_INCH, 0.0254) == UAMEASUNIT_LENGTH_INCH);
-    EXPECT(preferred("mass", "en_US", UAMEASUNIT_MASS_POUND, 0.45359237) == UAMEASUNIT_MASS_POUND);
-    EXPECT(preferred("volume", "en_US", UAMEASUNIT_VOLUME_CUBIC_MILE, 4.168e12) == UAMEASUNIT_VOLUME_CUBIC_MILE);
-    // another is replaced according to its size
-    EXPECT(preferred("length", "en_US", UAMEASUNIT_LENGTH_YARD, 0.9144) == UAMEASUNIT_LENGTH_FOOT);
-    EXPECT(preferred("length", "en_US", UAMEASUNIT_LENGTH_KILOMETER, 1000) == UAMEASUNIT_LENGTH_MILE);
-    EXPECT(preferred("length", "en_US", UAMEASUNIT_LENGTH_CENTIMETER, 0.01) == UAMEASUNIT_LENGTH_INCH);
-    EXPECT(preferred("length", "de_DE", -1, 100) == UAMEASUNIT_LENGTH_METER);
-    EXPECT(preferred("mass", "de_DE", UAMEASUNIT_MASS_TON, 907.18474) == UAMEASUNIT_MASS_METRIC_TON);
-    // the fixed usages replace even a unit that another usage prefers
-    EXPECT(preferred("speed", "en_US", UAMEASUNIT_SPEED_KILOMETER_PER_HOUR, 1) == UAMEASUNIT_SPEED_MILE_PER_HOUR);
-    EXPECT(preferred("energy", "en_US", UAMEASUNIT_ENERGY_KILOCALORIE, 4184) == UAMEASUNIT_ENERGY_FOODCALORIE);
-    EXPECT(preferred("consumption", "de_DE", -1, 1) == UAMEASUNIT_CONSUMPTION_LITER_PER_100_KILOMETERs);
-    EXPECT(preferred("temperature", "de_DE", -1, 1) == UAMEASUNIT_TEMPERATURE_CELSIUS);
-    EXPECT(preferred("temperature", "en_US", UAMEASUNIT_TEMPERATURE_CELSIUS, 1) == UAMEASUNIT_TEMPERATURE_FAHRENHEIT);
+    EXPECT(preferred("NSUnitLength", "de_DE") == UAMEASUNIT_LENGTH_KILOMETER);
+    EXPECT(preferred("NSUnitLength", "en_US") == UAMEASUNIT_LENGTH_MILE);
+    EXPECT(preferred("NSUnitMass", "en_US") == UAMEASUNIT_MASS_POUND);
+    // two units together are no single preference
+    EXPECT(preferred("NSUnitMass", "en_GB") == -1);
+    // a duration does not ask ICU, a failed lookup is no preference
+    EXPECT(preferred("NSUnitDuration", "en_US") == UAMEASUNIT_DURATION_SECOND);
+    EXPECT(preferred("NSUnitVolume", "en_US") == -1);
 
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_METER, 12000) == UAMEASUNIT_LENGTH_KILOMETER);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_METER, -12000) == UAMEASUNIT_LENGTH_KILOMETER);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_METER, 999) == UAMEASUNIT_LENGTH_METER);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_METER, 0.5) == UAMEASUNIT_LENGTH_CENTIMETER);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_KILOMETER, 2) == UAMEASUNIT_LENGTH_METER);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_METER, 0.0001) == UAMEASUNIT_LENGTH_MILLIMETER);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_METER, 0) == UAMEASUNIT_LENGTH_METER);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_METER, NAN) == UAMEASUNIT_LENGTH_METER);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_FOOT, 5280 * 0.3048) == UAMEASUNIT_LENGTH_MILE);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_INCH, 12 * 0.0254 * (1 - 1e-15)) == UAMEASUNIT_LENGTH_FOOT);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_MASS_GRAM, 2) == UAMEASUNIT_MASS_KILOGRAM);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_VOLUME_LITER, 0.25) == UAMEASUNIT_VOLUME_MILLILITER);
-    EXPECT(NSMFNaturalUnit(UAMEASUNIT_SPEED_KNOT, 5000) == UAMEASUNIT_SPEED_KNOT);
+    // the values, in base units, on both sides of each change of unit that macOS shows
+#define SCALED(dimension, unit, value, expected) \
+    EXPECT(strcmp(NSMFNaturalUnit("NSUnit" #dimension, #unit, value), #expected) == 0)
+#define CHANGE(dimension, unit, from, below, above) \
+    do { SCALED(dimension, unit, (from) * 0.99999, below); SCALED(dimension, unit, from, above); } while (0)
+    CHANGE(Length, meters, 0.001, millimeters, meters);
+    CHANGE(Length, centimeters, 1000, meters, kilometers);
+    CHANGE(Length, inches, 78 * 0.0254, inches, feet);
+    CHANGE(Length, feet, 900 * 0.3048, feet, yards);
+    CHANGE(Length, yards, 880 * 0.9144, yards, miles);
+    CHANGE(Length, miles, 0.5 * 1609.344, yards, miles);
+    CHANGE(Mass, milligrams, 0.001, grams, kilograms);
+    CHANGE(Mass, ounces, 14.4 * 0.0283495, ounces, poundsMass);
+    CHANGE(Mass, poundsMass, 1000 * 0.453592, poundsMass, shortTons);
+    CHANGE(Mass, ouncesTroy, 1.5875725, ouncesTroy, stones);
+    CHANGE(Area, squareMeters, 0.001, squareCentimeters, squareMeters);
+    CHANGE(Area, hectares, 1000, squareMeters, squareKilometers);
+    CHANGE(Area, squareInches, 72 * 0.00064516, squareInches, squareFeet);
+    CHANGE(Area, squareFeet, 900 * 0.092903, squareFeet, squareYards);
+    CHANGE(Area, squareFeet, 27880000 * 0.092903, squareYards, squareMiles);
+    CHANGE(Volume, milliliters, 0.001, centiliters, liters);
+    CHANGE(Volume, cubicMiles, 1000, liters, kiloliters);
+    CHANGE(Volume, cups, 0.5 * NSMF_CUP, fluidOunces, cups);
+    CHANGE(Volume, imperialPints, 8 * NSMF_CUP, cups, quarts);
+    CHANGE(Volume, gallons, 15 * NSMF_CUP, quarts, gallons);
+    CHANGE(Volume, imperialGallons, 4.546096, fluidOunces, imperialGallons);
+    CHANGE(Duration, nanoseconds, 60, seconds, minutes);
+    CHANGE(Duration, hours, 3600, minutes, hours);
+    CHANGE(ElectricCurrent, milliamperes, 1000, amperes, kiloamperes);
+    CHANGE(ElectricPotentialDifference, volts, 0.001, millivolts, volts);
+    CHANGE(ElectricResistance, ohms, 1000, ohms, kiloohms);
+    CHANGE(Energy, kilojoules, 1000, joules, kilojoules);
+    CHANGE(Energy, calories, 4184, calories, kilocalories);
+    CHANGE(Frequency, gigahertz, 1000, hertz, kilohertz);
+    CHANGE(Power, watts, 0.001, milliwatts, watts);
+    CHANGE(Pressure, bars, 1000, newtonsPerMetersSquared, kilopascals);
+    CHANGE(InformationStorage, kilobytes, 1, kilobytes, bytes);
+    CHANGE(InformationStorage, bits, 1, bits, bytes);
+    CHANGE(InformationStorage, bytes, 999.5, bytes, kilobytes);
+    CHANGE(InformationStorage, bytes, 999500, kilobytes, megabytes);
+    CHANGE(InformationStorage, terabits, 999950000, megabytes, gigabytes);
+    CHANGE(InformationStorage, bytes, 999.995e9, gigabytes, terabytes);
+    CHANGE(InformationStorage, bytes, 999.995e12, terabytes, petabytes);
+    CHANGE(InformationStorage, gigabytes, 999.995e21, zettabytes, yottabytes);
+    // zero, negative values, infinity and NaN
+    SCALED(Length, kilometers, 0, millimeters);
+    SCALED(Length, meters, -12000, millimeters);
+    SCALED(Length, meters, INFINITY, kilometers);
+    SCALED(Length, meters, NAN, meters);
+    SCALED(InformationStorage, gigabytes, 0, gigabytes);
+    // units that are not scaled
+    SCALED(Length, scandinavianMiles, 1e9, scandinavianMiles);
+    SCALED(Power, horsepower, 1e9, horsepower);
+    SCALED(Volume, kiloliters, 1e-3, kiloliters);
+    SCALED(Speed, knots, 5000, knots);
+
+    for (size_t s = 0; s < NSMF_COUNT(NSMFScales); s++)
+    {
+        for (size_t u = 0; u < NSMF_COUNT(NSMFScales[s].units) && NSMFScales[s].units[u] != NULL; u++)
+        {
+            printf("scale %s %s\n", NSMFScales[s].className, NSMFScales[s].units[u]);
+        }
+        for (size_t i = 0; i < NSMF_COUNT(NSMFScales[s].steps); i++)
+        {
+            if (NSMFScales[s].steps[i].unit != NULL)
+            {
+                printf("scale %s %s\n", NSMFScales[s].className, NSMFScales[s].steps[i].unit);
+            }
+        }
+    }
 
     EXPECT(NSMFWidth(1) == UAMEASFMT_WIDTH_NARROW);
     EXPECT(NSMFWidth(2) == UAMEASFMT_WIDTH_SHORT);

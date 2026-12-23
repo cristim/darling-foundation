@@ -17,7 +17,7 @@ ${CC:-cc} -std=gnu99 -Wall -Werror -I"${SRC_DIR:-$root/src}" -I"$icu/common" -I"
 
 awk '/^@interface/ {class=$2} /^@property \(class/ {name=$NF; gsub(/[*;]/, "", name); print "unit", class, name}' \
     "$root/include/Foundation/NSUnit.h" | sort >"$temp/declared"
-undeclared=$(awk '$1 == "id" {print "unit", $2, $3}' "$temp/out" | sort -u | comm -23 - "$temp/declared")
+undeclared=$(awk '$1 == "id" || $1 == "scale" {print "unit", $2, $3}' "$temp/out" | sort -u | comm -23 - "$temp/declared")
 [ -z "$undeclared" ] || { printf 'FAIL: not declared in NSUnit.h:\n%s\n' "$undeclared" >&2; exit 1; }
 
 # The archive ids are ICU's unit numbers.

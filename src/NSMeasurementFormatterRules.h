@@ -154,123 +154,158 @@ static const NSMFUnit NSMFUnits[] = {
 
 #define NSMF_UNIT_COUNT (sizeof(NSMFUnits) / sizeof(NSMFUnits[0]))
 
-// The dimensions for which CLDR has a preferred unit. A dimension that is not listed keeps the unit
-// it was given. `usage` is fixed for the dimensions that have no general preference; otherwise a
-// unit of at least `large` base units is converted to the large preference, and one under `small`
-// to the small one (0 means the dimension has no such variant).
+// The dimensions that are converted to another unit by default, and the CLDR usage whose preferred unit macOS
+// 26.7.3 shows. A duration is always shown in seconds. Other dimensions keep a unit that ICU can name.
 typedef struct {
     const char *className;
     const char *category;
     const char *usage;
-    double large;
-    double small;
 } NSMFCategory;
 
 static const NSMFCategory NSMFCategories[] = {
-    {"NSUnitLength", "length", NULL, 1000, 0.1},
-    // 900 kg takes in the short ton
-    {"NSUnitMass", "mass", NULL, 900, 0.1},
-    {"NSUnitArea", "area", NULL, 1e6, 0.01},
-    {"NSUnitVolume", "volume", NULL, 0, 0.1},
-    {"NSUnitPower", "power", NULL, 1000, 0.1},
-    {"NSUnitTemperature", "temperature", NULL, 0, 0},
-    // so that US and UK English get miles per hour
-    {"NSUnitSpeed", "speed", "road-travel", 0, 0},
-    {"NSUnitEnergy", "energy", "person-usage", 0, 0},
-    {"NSUnitFuelEfficiency", "consumption", "vehicle-fuel", 0, 0},
+    {"NSUnitLength", "length", "road"},
+    {"NSUnitMass", "mass", "person"},
+    {"NSUnitVolume", "volume", NULL},
+    {"NSUnitTemperature", "temperature", NULL},
+    {"NSUnitSpeed", "speed", "road-travel"},
+    {"NSUnitEnergy", "energy", "person-usage"},
+    {"NSUnitPressure", "pressure", "baromtrc"},
+    {"NSUnitFuelEfficiency", "consumption", "vehicle-fuel-informal"},
+    {"NSUnitDuration", NULL, NULL},
 };
 
 #define NSMF_CATEGORY_COUNT (sizeof(NSMFCategories) / sizeof(NSMFCategories[0]))
 
-// The single unit ICU prefers for a usage (NULL is the general one), if it prefers just one.
-static inline int NSMFUsageUnit(const char *locale, const char *category, const char *usage, UAMeasureUnit *unit)
+// The single unit to convert a dimension to, if there is one. The UK's person mass is stone and pound together:
+// there macOS leaves a mass in its unit.
+static inline int NSMFPreferredUnit(const NSMFCategory *category, const char *locale, UAMeasureUnit *preferred)
 {
+    if (category->category == NULL)
+    {
+        *preferred = UAMEASUNIT_DURATION_SECOND;
+        return 1;
+    }
     UAMeasureUnit units[4];
     UErrorCode status = U_ZERO_ERROR;
-    int32_t count = uameasfmt_getUnitsForUsage(locale, category, usage, units, 4, &status);
-    // A preference for several units together, such as feet and inches, is not applied.
+    int32_t count = uameasfmt_getUnitsForUsage(locale, category->category, category->usage, units, 4, &status);
     if (U_FAILURE(status) || count != 1)
     {
         return 0;
     }
-    *unit = units[0];
+    *preferred = units[0];
     return 1;
 }
 
-// The unit to show a measurement in, for a unit of `unitSize` base units; `provided` is its ICU
-// unit, or -1. It depends on the unit only, never on the value: a unit the locale already prefers
-// for some size is kept.
-static inline int NSMFPreferredUnit(const NSMFCategory *category, const char *locale, long provided,
-                                    double unitSize, UAMeasureUnit *preferred)
-{
-    const char *usage = category->usage;
-    if (usage == NULL)
-    {
-        const char *usages[] = {NULL, "large", "small"};
-        // A dimension without sizes, as temperature, has no large or small preference. ICU answers
-        // such a query with another region's general unit, so it must not be asked.
-        int count = category->large > 0 || category->small > 0 ? 3 : 1;
-        for (int i = 0; i < count; i++)
-        {
-            if (NSMFUsageUnit(locale, category->category, usages[i], preferred) && *preferred == provided)
-            {
-                return 1;
-            }
-        }
-        if (category->large > 0 && unitSize >= category->large)
-        {
-            usage = "large";
-        }
-        else if (unitSize < category->small)
-        {
-            usage = "small";
-        }
-    }
-    return NSMFUsageUnit(locale, category->category, usage, preferred);
-}
-
-// Units of one system that a value is moved between, largest first, with their size in base units.
+// The natural scale. A value in one of `units` is shown in the last step whose `from`, in base units, it reaches,
+// which for zero and a negative value is the first one. A step without a unit keeps the given one. Units that are
+// not listed are not scaled. The lists and limits are those macOS 26.7.3 and 15 show for en_US with the provided
+// unit; that a small value in imperial gallons becomes US fluid ounces is a guess.
 typedef struct {
-    UAMeasureUnit unit;
-    double size;
+    double from;
+    const char *unit;
 } NSMFStep;
 
-static const NSMFStep NSMFLadders[][5] = {
-    {{UAMEASUNIT_LENGTH_KILOMETER, 1000}, {UAMEASUNIT_LENGTH_METER, 1},
-     {UAMEASUNIT_LENGTH_CENTIMETER, 0.01}, {UAMEASUNIT_LENGTH_MILLIMETER, 0.001}},
-    {{UAMEASUNIT_LENGTH_MILE, 1609.344}, {UAMEASUNIT_LENGTH_FOOT, 0.3048}, {UAMEASUNIT_LENGTH_INCH, 0.0254}},
-    {{UAMEASUNIT_MASS_KILOGRAM, 1}, {UAMEASUNIT_MASS_GRAM, 0.001}, {UAMEASUNIT_MASS_MILLIGRAM, 0.000001}},
-    {{UAMEASUNIT_VOLUME_LITER, 1}, {UAMEASUNIT_VOLUME_MILLILITER, 0.001}},
+typedef struct {
+    const char *className;
+    const char *units[16];
+    NSMFStep steps[11];
+} NSMFScale;
+
+// a US cup in liters, as in NSUnitDimensions.m
+#define NSMF_CUP (3.785411784 / 16)
+
+static const NSMFScale NSMFScales[] = {
+    {"NSUnitLength",
+     {"kilometers", "meters", "decimeters", "centimeters", "millimeters", "micrometers", "nanometers", "picometers"},
+     {{0, "millimeters"}, {0.001, "meters"}, {1000, "kilometers"}}},
+    // 6.5 ft, 300 yd and half a mile
+    {"NSUnitLength",
+     {"inches", "feet", "yards", "miles", "nauticalMiles", "fathoms", "furlongs"},
+     {{0, "inches"}, {1.9812, "feet"}, {274.32, "yards"}, {804.672, "miles"}}},
+    {"NSUnitMass",
+     {"kilograms", "grams", "milligrams", "micrograms", "metricTons", "carats"},
+     {{0, "grams"}, {0.001, "kilograms"}}},
+    // 0.9 lb and 1000 lb
+    {"NSUnitMass", {"ounces", "poundsMass", "shortTons"}, {{0, "ounces"}, {0.4082328, "poundsMass"}, {453.592, "shortTons"}}},
+    // a quarter of a stone
+    {"NSUnitMass", {"stones", "ouncesTroy"}, {{0, "ouncesTroy"}, {1.5875725, "stones"}}},
+    {"NSUnitArea",
+     {"squareKilometers", "squareMeters", "squareCentimeters", "hectares"},
+     {{0, "squareCentimeters"}, {0.001, "squareMeters"}, {1000, "squareKilometers"}}},
+    // 0.5, 900 and 27880000 square feet
+    {"NSUnitArea",
+     {"squareInches", "squareFeet", "squareYards", "squareMiles", "acres"},
+     {{0, "squareInches"}, {0.0464515, "squareFeet"}, {83.6127, "squareYards"}, {2590135.64, "squareMiles"}}},
+    {"NSUnitVolume",
+     {"megaliters", "liters", "deciliters", "centiliters", "milliliters", "cubicKilometers", "cubicMeters",
+      "cubicCentimeters", "cubicMiles"},
+     {{0, "centiliters"}, {0.001, "liters"}, {1000, "kiloliters"}}},
+    // half a cup, 8 and 15 cups; the cup is 0.24 l on macOS
+    {"NSUnitVolume",
+     {"cubicInches", "cubicFeet", "cubicYards", "acreFeet", "bushels", "teaspoons", "tablespoons", "fluidOunces",
+      "cups", "pints", "quarts", "gallons"},
+     {{0, "fluidOunces"}, {0.5 * NSMF_CUP, "cups"}, {8 * NSMF_CUP, "quarts"}, {15 * NSMF_CUP, "gallons"}}},
+    {"NSUnitVolume",
+     {"imperialTeaspoons", "imperialTablespoons", "imperialFluidOunces", "imperialPints", "imperialQuarts"},
+     {{0, "fluidOunces"}, {0.5 * NSMF_CUP, "cups"}, {8 * NSMF_CUP, "quarts"}, {15 * NSMF_CUP, "gallons"}}},
+    {"NSUnitVolume", {"imperialGallons"}, {{0, "fluidOunces"}, {4.546096, "imperialGallons"}}},
+    {"NSUnitDuration",
+     {"hours", "minutes", "seconds", "milliseconds", "microseconds", "nanoseconds"},
+     {{0, "seconds"}, {60, "minutes"}, {3600, "hours"}}},
+    {"NSUnitElectricCurrent", {"amperes", "milliamperes"},
+     {{0, "milliamperes"}, {0.001, "amperes"}, {1000, "kiloamperes"}}},
+    {"NSUnitElectricPotentialDifference", {"volts"}, {{0, "millivolts"}, {0.001, "volts"}, {1000, "kilovolts"}}},
+    {"NSUnitElectricResistance", {"ohms"}, {{0, "milliohms"}, {0.001, "ohms"}, {1000, "kiloohms"}}},
+    {"NSUnitEnergy", {"kilojoules", "joules"}, {{0, "joules"}, {1000, "kilojoules"}}},
+    {"NSUnitEnergy", {"kilocalories", "calories"}, {{0, "calories"}, {4184, "kilocalories"}}},
+    {"NSUnitFrequency", {"gigahertz", "megahertz", "kilohertz", "hertz"},
+     {{0, "millihertz"}, {0.001, "hertz"}, {1000, "kilohertz"}}},
+    {"NSUnitPower", {"gigawatts", "megawatts", "kilowatts", "watts", "milliwatts"},
+     {{0, "milliwatts"}, {0.001, "watts"}, {1000, "kilowatts"}}},
+    {"NSUnitPressure", {"megapascals", "kilopascals", "hectopascals", "bars", "millibars"},
+     {{0, "newtonsPerMetersSquared"}, {1000, "kilopascals"}}},
+    // the next unit starts where the value would be rounded up to 1000
+    {"NSUnitInformationStorage",
+     {"bytes", "bits", "petabytes", "terabytes", "gigabytes", "megabytes", "kilobytes", "terabits", "gigabits",
+      "megabits", "kilobits"},
+     {{0, NULL}, {1, "bytes"}, {999.5, "kilobytes"}, {999.5e3, "megabytes"}, {999.95e6, "gigabytes"},
+      {999.995e9, "terabytes"}, {999.995e12, "petabytes"}, {999.995e15, "exabytes"}, {999.995e18, "zettabytes"},
+      {999.995e21, "yottabytes"}}},
 };
 
-// The largest unit of the given unit's ladder in which the value is at least 1, or its smallest
-// one. A unit on no ladder, zero and NaN are left alone.
-static inline UAMeasureUnit NSMFNaturalUnit(UAMeasureUnit unit, double baseValue)
+#define NSMF_COUNT(array) (sizeof(array) / sizeof((array)[0]))
+
+// The class property of the unit to show a value in, given that of its own unit and the value in base units.
+static inline const char *NSMFNaturalUnit(const char *className, const char *name, double baseValue)
 {
-    double magnitude = fabs(baseValue);
-    for (size_t l = 0; l < sizeof(NSMFLadders) / sizeof(NSMFLadders[0]); l++)
+    for (size_t s = 0; s < NSMF_COUNT(NSMFScales); s++)
     {
-        const NSMFStep *ladder = NSMFLadders[l];
-        for (int i = 0; i < 5 && ladder[i].size > 0; i++)
+        const NSMFScale *scale = &NSMFScales[s];
+        if (strcmp(scale->className, className) != 0)
         {
-            if (ladder[i].unit != unit)
+            continue;
+        }
+        for (size_t u = 0; u < NSMF_COUNT(scale->units) && scale->units[u] != NULL; u++)
+        {
+            if (strcmp(scale->units[u], name) != 0)
             {
                 continue;
             }
-            if (!(magnitude > 0))
+            if (isnan(baseValue))
             {
-                return unit;
+                return name;
             }
-            int step = 0;
+            const char *natural = scale->steps[0].unit != NULL ? scale->steps[0].unit : name;
             // the tolerance absorbs the rounding of a conversion to base units
-            while (step < 4 && ladder[step + 1].size > 0 && magnitude < ladder[step].size * (1 - 1e-12))
+            for (size_t i = 1; i < NSMF_COUNT(scale->steps) && scale->steps[i].unit != NULL
+                 && baseValue >= scale->steps[i].from * (1 - 1e-12); i++)
             {
-                step++;
+                natural = scale->steps[i].unit;
             }
-            return ladder[step].unit;
+            return natural;
         }
     }
-    return unit;
+    return name;
 }
 
 // NSFormattingUnitStyleShort, Medium and Long are 1, 2 and 3.
