@@ -65,6 +65,10 @@ int main(void)
 		JSON_TEST("JSON in UTF-8", "\xef\xbb\xbf" "[1]");
 		JSON_TEST("JSON in UTF-16LE", "\xff\xfe" "[\0" "1\0]\0");
 		JSON_TEST("JSON in UTF-16BE", "\xfe\xff" "\0[\0" "1\0]");
+
+		NSError *error = nil;
+		id got = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:"\xfe\xff\0[\xd8\0\0]" length:8] options:0 error:&error];
+		report("JSON in invalid UTF-16 gives an error", got == nil && error != nil, [got description], 0);
 	}
 	return failures != 0;
 }
