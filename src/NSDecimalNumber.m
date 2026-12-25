@@ -243,17 +243,11 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
     return nil;
 }
 
-// NSArchiver (typedstream) records the class of a decimal number as the placeholder class (the
-// layout read by -[NSDecimalNumberPlaceholder initWithCoder:]); keyed archives keep the class
-// they have always used.
-- (Class)classForArchiver
+// Every archiver records a decimal number as the placeholder class, which decodes it. Observed on
+// macOS 26.7.3 for -classForCoder and keyed archives.
+- (Class)classForCoder
 {
     return [NSDecimalNumberPlaceholder class];
-}
-
-- (Class)classForKeyedArchiver
-{
-    return [self classForCoder];
 }
 
 - (void)encodeWithCoder:(NSCoder *)encoder
@@ -266,7 +260,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
         [encoder encodeBool:decimal._isNegative forKey:KEY_NEGATIVE];
         [encoder encodeBool:decimal._isCompact forKey:KEY_COMPACT];
         [encoder encodeInt32:1 forKey:KEY_RESERVED];
-        [encoder encodeBytes:(const u_int8_t *)decimal._mantissa length:decimal._length * sizeof(decimal._mantissa[0]) forKey:KEY_MANTISSA];
+        [encoder encodeBytes:(const u_int8_t *)decimal._mantissa length:sizeof(decimal._mantissa) forKey:KEY_MANTISSA];
     }
     else
     {
@@ -570,6 +564,12 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 + (BOOL)supportsSecureCoding
 {
     return YES;
+}
+
+// So that secure decoding checks the public class, also where subclasses are not allowed.
++ (Class)classForKeyedUnarchiver
+{
+    return [NSDecimalNumber class];
 }
 
 + (id)allocWithZone:(NSZone *)zone
