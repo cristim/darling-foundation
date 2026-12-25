@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 // NSBOOLFromString and NSSecurityScopedURLWrapper. The expected values are those of macOS 26.1.
 //   clang -framework Foundation bool-from-string-and-url-wrapper.m -o t && ./t
 #import <Foundation/Foundation.h>
