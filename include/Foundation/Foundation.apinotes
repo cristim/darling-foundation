@@ -275,6 +275,8 @@ Typedefs:
 - Name: NSURLResourceKey
   SwiftWrapper: struct
   SwiftName: URLResourceKey
+- Name: NSURLFileProtectionType
+  SwiftName: URLFileProtection
 - Name: NSURLFileResourceType
   SwiftWrapper: struct
   SwiftName: URLFileResourceType
