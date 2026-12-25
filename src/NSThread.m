@@ -629,7 +629,11 @@ static void __NSThreadInfoPerformer(void *info)
     };
     // A single source, added to every mode: the selector is performed once, and the source the
     // performer removes is the one that was added
+<<<<<<< 967930db8309a26ae785d1c63dba712da1707841
     info->source = rl != NULL ? CFRunLoopSourceCreate(kCFAllocatorDefault, info->order, &ctx) : NULL;
+=======
+    info->source = rl != NULL ? CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &ctx) : NULL;
+>>>>>>> 9ffc9ca68d8bdad2823759470abb771c7559352c
     if (rl == NULL || info->source == NULL)
     {
         if (info->waiter != nil)

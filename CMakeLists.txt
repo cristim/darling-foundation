@@ -37,6 +37,7 @@ set(foundation_sources
 	src/NSDataCompletions.m
 	src/NSKeyValueCodingValidation.m
 	src/NSObjectScriptKeyValueCoding.m
+	src/NSObjectScripting.m
 	src/NSNumberFormatterSettings.m
 	src/NSBundleLocalizationCompletions.m
 	src/NSUndoProgressCompletions.m
@@ -61,6 +62,7 @@ set(foundation_sources
 	src/NSBlockPredicate.m
 	src/NSBOMEncoding.m
 	src/NSBundle.m
+	src/NSBundleResourceRequest.m
 	src/NSByteCountFormatter.m
 	src/NSCalendar.m
 	src/NSCalendarDate.m
@@ -111,6 +113,7 @@ set(foundation_sources
 	src/NSIndexSet.m
 	src/NSInPredicateOperator.m
 	src/NSItemProvider.m
+	src/NSItemProvider+FoundationClasses.m
 	src/NSJSONSerialization.m
 	src/NSKeyedArchiver.m
 	src/_NSKeyedCoderOldStyleArray.m
@@ -268,6 +271,7 @@ set(foundation_sources
 	src/NSFileWrapper.m
 	src/NSFileWrapperSerialization.m
 	src/NSAppleEventDescriptor.m
+	src/NSAEDescriptorTranslator.m
 
 	src/NSXPCConnection.m
 	src/NSAppleEventManager.m
@@ -277,6 +281,7 @@ set(foundation_sources
 	src/NSAppleScript.m
 	src/NSMetadata.m
 	src/NSExtensionContext.m
+	src/NSFileVersion.m
 	src/NSExtensionItem.m
 	src/NSISO8601DateFormatter.m
 	src/NSScriptObjectSpecifiers.m
