@@ -32,14 +32,14 @@ static NSXPCListenerEndpoint *kept;
 }
 @end
 
-static BOOL messages(NSXPCConnection *connection, NSXPCListenerEndpoint *endpoint, int count)
+static BOOL messages(NSXPCConnection *connection, NSXPCListener *listener, int count)
 {
 	for (int i = 0; i < count; i++) {
 		@autoreleasepool {
 			id<Receiver> proxy = [connection remoteObjectProxyWithErrorHandler:^(NSError *error) {
 				printf("error: %s\n", error.description.UTF8String);
 			}];
-			[proxy take:endpoint];
+			[proxy take:listener.endpoint]; /* a new object each time */
 			if (dispatch_semaphore_wait(arrived, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)))
 				return NO;
 		}
@@ -75,18 +75,18 @@ int main(void)
 		NSXPCConnection *connection = connect(listener.endpoint);
 
 		const int warmup = 500, count = 5000;
-		BOOL ok = messages(connection, listener.endpoint, warmup);
+		BOOL ok = messages(connection, listener, warmup);
 		size_t before = inUse();
-		ok = ok && messages(connection, listener.endpoint, count);
+		ok = ok && messages(connection, listener, count);
 		size_t after = inUse();
 		double perMessage = ((double)after - (double)before) / count;
 		ok = ok && delivered == warmup + count;
 		printf("%s %d of %d messages delivered\n", ok ? "PASS" : "FAIL", delivered, warmup + count);
-		printf("%s %.1f bytes kept per message\n", perMessage < 50 ? "PASS" : "FAIL", perMessage);
+		printf("%s %.1f bytes kept per message\n", perMessage < 20 ? "PASS" : "FAIL", perMessage);
 
 		/* An endpoint the receiver keeps still works after its message is gone. */
-		BOOL works = kept && messages(connect(kept), kept, 1);
+		BOOL works = kept && messages(connect(kept), listener, 1);
 		printf("%s a received endpoint can be connected to later\n", works ? "PASS" : "FAIL");
-		return !(ok && perMessage < 50 && works);
+		return !(ok && perMessage < 20 && works);
 	}
 }

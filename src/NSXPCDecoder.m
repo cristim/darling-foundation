@@ -38,13 +38,6 @@
 
 @implementation NSXPCDecoder
 
-- (void) dealloc {
-    if (_oolObjects != NULL) {
-        xpc_release(_oolObjects);
-    }
-    [super dealloc];
-}
-
 - (void) _startReadingFromXPCObject: (xpc_object_t) object {
     BOOL success = _NSXPCSerializationStartRead(
         object,
