@@ -25,6 +25,7 @@
 #import <Foundation/Foundation.h>
 #include "CFOnce.h"
 #import <Foundation/NSXPCConnection.h>
+#import "NSXPCConnectionInternal.h"
 
 extern void xpc_connection_send_barrier(xpc_connection_t connection, dispatch_block_t barrier);
 
@@ -35,7 +36,10 @@ extern void xpc_connection_send_barrier(xpc_connection_t connection, dispatch_bl
 // suspend->activate->resume both work.
 - (void)activate
 {
-    xpc_connection_activate(_xpcConnection);
+    if (_xpcConnection != NULL)
+        xpc_connection_activate(_xpcConnection);
+    else
+        [_transport activate];
 }
 
 // Documented: the block runs once the messages sent before the call have been sent. QUIRK: that is what
@@ -47,7 +51,10 @@ extern void xpc_connection_send_barrier(xpc_connection_t connection, dispatch_bl
 {
     if (!block)
         return;
-    xpc_connection_send_barrier(_xpcConnection, block);
+    if (_xpcConnection != NULL)
+        xpc_connection_send_barrier(_xpcConnection, block);
+    else
+        [_transport sendBarrierBlock: block];
 }
 #endif /* __BLOCKS__ */
 
