@@ -1,5 +1,5 @@
 // CFLAGS: -framework Foundation
-/* A message that wants a reply must not leave anything behind once it is answered. The peers are in one
+/* A message that wants a reply must not leave anything behind once it is answered, at once or later. The peers are in one
  * process, and the memory in use after many calls is compared with that after a few. */
 #import <Foundation/Foundation.h>
 #include <malloc/malloc.h>
@@ -12,7 +12,13 @@
 @interface Service : NSObject <Echo, NSXPCListenerDelegate>
 @end
 @implementation Service
-- (void)echo:(int)value reply:(void (^)(int))reply { reply(value); }
+- (void)echo:(int)value reply:(void (^)(int))reply
+{
+	if (value % 2 == 0)
+		reply(value);
+	else /* answer after this method has returned */
+		dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ reply(value); });
+}
 - (BOOL)listener:(NSXPCListener *)listener shouldAcceptNewConnection:(NSXPCConnection *)connection
 {
 	connection.exportedInterface = [NSXPCInterface interfaceWithProtocol:@protocol(Echo)];
