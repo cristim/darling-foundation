@@ -50,6 +50,9 @@ static void mock_set_current_locale(const char *ident) {
 - (BOOL)allowsKeyedCoding { return YES; }
 - (id)decodeObjectForKey:(NSString *)key { (void)key; return nil; }
 - (void)decodeValuesOfObjCTypes:(const char *)types, ... { (void)types; }
+- (BOOL)containsValueForKey:(NSString *)key { (void)key; return NO; }
+- (BOOL)decodeBoolForKey:(NSString *)key { (void)key; return NO; }
+- (void)encodeBool:(BOOL)val forKey:(NSString *)key { (void)val; (void)key; }
 - (void)encodeObject:(id)obj forKey:(NSString *)key { (void)obj; (void)key; }
 @end
 

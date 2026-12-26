@@ -271,6 +271,9 @@ static const NSInteger NSFormattingError = 2048;
 - (BOOL)allowsKeyedCoding;
 - (id)decodeObjectForKey:(NSString *)key;
 - (void)decodeValuesOfObjCTypes:(const char *)types, ...;
+- (BOOL)containsValueForKey:(NSString *)key;
+- (BOOL)decodeBoolForKey:(NSString *)key;
+- (void)encodeBool:(BOOL)val forKey:(NSString *)key;
 - (void)encodeObject:(id)obj forKey:(NSString *)key;
 @end
 
@@ -362,6 +365,9 @@ static const NSInteger NSFormattingError = 2048;
 - (void)_regenerateFormatter;
 - (void)_reset;
 @property (getter=isPartialStringValidationEnabled) BOOL partialStringValidationEnabled;
+@end
+@interface NSNumberFormatter (MockMaster)
+- (void)setAttributedStringForZero:(NSAttributedString *)str;
 @end
 
 static inline NSString *NSStringFromRange(NSRange r) {
