@@ -10,7 +10,9 @@ typedef NS_OPTIONS(NSUInteger, NSPredicateEvaluationFlags) {
 @interface NSPredicate : NSObject <NSSecureCoding, NSCopying>
 {
     NSPredicateEvaluationFlags _predicateFlags;
+#if __OBJC2__
     NSUInteger reserved;
+#endif
 }
 
 + (NSPredicate *)predicateWithFormat:(NSString *)predicateFormat argumentArray:(NSArray *)arguments;
@@ -23,7 +25,7 @@ typedef NS_OPTIONS(NSUInteger, NSPredicateEvaluationFlags) {
 #endif /* __BLOCKS__ */
 #endif
 
-- (NSString *)predicateFormat;
+@property (readonly, copy) NSString *predicateFormat;
 - (NSPredicate *)predicateWithSubstitutionVariables:(NSDictionary *)variables;
 - (BOOL)evaluateWithObject:(id)object;
 - (BOOL)evaluateWithObject:(id)object substitutionVariables:(NSDictionary *)bindings;
