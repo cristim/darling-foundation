@@ -80,7 +80,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 
 - (void)setNilValueForKey:(NSString *)key
 {
-    [NSException raise:NSInvalidArgumentException format:@"[<%@ %p> setNilValueForKey]: could not set nil as the value for the key %@.", NSStringFromClass([self class]), self, key];
+    [NSException raise:NSInvalidArgumentException format:@"<%@ %p>: the key %@ holds a number or a structure and takes no nil value", NSStringFromClass([self class]), self, key];
 }
 
 - (id)valueForKey:(id)key
@@ -123,7 +123,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 
 - (id)valueForKeyPath:(id)keyPath
 {
-    NSRange remainderRange = [keyPath rangeOfString:@"."];
+    NSRange remainderRange = [keyPath rangeOfString:@"." options:NSLiteralSearch];
     if (remainderRange.location != NSNotFound)
     {
         NSString *subkey = [keyPath substringWithRange:NSMakeRange(0, remainderRange.location)];
@@ -148,7 +148,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 
     NSUInteger length = [keyPath length];
     NSRange remainderRange = NSMakeRange(0, length);
-    remainderRange = [keyPath rangeOfString:@"." options:0 range:remainderRange];
+    remainderRange = [keyPath rangeOfString:@"." options:NSLiteralSearch range:remainderRange];
     if (remainderRange.length == 0)
     {
         [self setValue:value forKey:keyPath];
@@ -169,7 +169,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 
 - (NSMutableArray *)mutableArrayValueForKeyPath:(NSString *)keyPath
 {
-    NSRange remainderRange = [keyPath rangeOfString:@"."];
+    NSRange remainderRange = [keyPath rangeOfString:@"." options:NSLiteralSearch];
     if (remainderRange.location != NSNotFound)
     {
         NSString *subkey = [keyPath substringWithRange:NSMakeRange(0, remainderRange.location)];
@@ -185,7 +185,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 
 - (NSMutableOrderedSet *)mutableOrderedSetValueForKeyPath:(NSString *)keyPath
 {
-    NSRange remainderRange = [keyPath rangeOfString:@"."];
+    NSRange remainderRange = [keyPath rangeOfString:@"." options:NSLiteralSearch];
     if (remainderRange.location != NSNotFound)
     {
         NSString *subkey = [keyPath substringWithRange:NSMakeRange(0, remainderRange.location)];
@@ -201,7 +201,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 
 - (NSMutableSet *)mutableSetValueForKeyPath:(NSString *)keyPath
 {
-    NSRange remainderRange = [keyPath rangeOfString:@"."];
+    NSRange remainderRange = [keyPath rangeOfString:@"." options:NSLiteralSearch];
     if (remainderRange.location != NSNotFound)
     {
         NSString *subkey = [keyPath substringWithRange:NSMakeRange(0, remainderRange.location)];
