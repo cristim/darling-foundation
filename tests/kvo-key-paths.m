@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation
 // Copyright (C) 2026 Lubos Dolezel
 /* KVO: addObserver:forKeyPath: for plain, key-path, and dependent keys, and
    old/new values in the change dictionary. Must work on i386 as well as

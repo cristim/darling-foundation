@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation
 // Copyright (C) 2026 Darling Team
 //
 // Guest test: -[NSString enumerateSubstringsInRange:options:usingBlock:] and -enumerateLinesUsingBlock:. The low byte

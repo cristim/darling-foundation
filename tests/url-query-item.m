@@ -1,3 +1,4 @@
+// CFLAGS: -fno-objc-arc -framework Foundation
 #import <Foundation/NSURL.h>
 #import <Foundation/NSAutoreleasePool.h>
 #import <Foundation/NSException.h>

@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // -[NSObject isLike:] and -[NSObject isCaseInsensitiveLike:] (NSComparisonMethods), documented at

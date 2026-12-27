@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 
