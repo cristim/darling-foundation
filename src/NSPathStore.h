@@ -1,11 +1,11 @@
 #import <Foundation/NSString.h>
 #import <Foundation/NSCache.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSPathUtilities.h>
 #if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
 #endif
-#import <alloca.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -98,9 +98,6 @@ static inline unichar *_acquireUnicharBuf(unichar *stackBuf, NSUInteger stackCap
     return (unichar *)malloc(len * sizeof(unichar));
 }
 
-<<<<<<< 58e9a1e998998f04ca27576b2b573c03b4625b0b
-static inline NSUInteger _NSExpandTildeInPath(unichar *buffer, NSUInteger length)
-=======
 // The rest of the path from the given index, without repeated and trailing slashes. "first" replaces its first
 // character unless it is 0.
 static NSString *_NSPathStoreFromIndex(NSString *path, NSUInteger index, unichar first)
@@ -127,19 +124,17 @@ static NSString *_NSPathStoreFromIndex(NSString *path, NSUInteger index, unichar
 
 // "~" stands for the home directory and "~name" for that user's. With an unknown name the path stays as it is.
 static NSString *_NSExpandTildeInPath(NSString *path)
->>>>>>> 54a45f6c6329705828e9bbe9fdaaa36b5b185cab
 {
-    if (length == 0 || buffer[0] != PATH_HOME)
+    if ([path hasPrefix:NSPathHome])
     {
-        return length;
+        NSUInteger slash = [path rangeOfString:NSPathSep options:NSLiteralSearch].location;
+        NSUInteger end = slash != NSNotFound ? slash : [path length];
+        NSString *home = end == 1 ? NSHomeDirectory() : NSHomeDirectoryForUser([path substringWithRange:NSMakeRange(1, end - 1)]);
+        if (home != nil)
+        {
+            path = [home stringByAppendingString:[path substringFromIndex:end]];
+        }
     }
-<<<<<<< 58e9a1e998998f04ca27576b2b573c03b4625b0b
-    NSString *homeDir = NSHomeDirectory();
-    NSUInteger homeLen = [homeDir length];
-    memmove(&buffer[homeLen - 1], buffer, length * sizeof(unichar)); // chop off the ~
-    [homeDir getCharacters:buffer range:NSMakeRange(0, homeLen)];
-    return homeLen + length - 1;
-=======
     return _NSPathStoreFromIndex(path, 0, 0);
 }
 
@@ -155,12 +150,12 @@ static NSString *_NSAbbreviateWithTildeInPath(NSString *path)
         path = _NSPathStoreFromIndex(path, end - 1, PATH_HOME);
     }
     return path;
->>>>>>> 54a45f6c6329705828e9bbe9fdaaa36b5b185cab
 }
 
 static NSString *_NSStandardizePathUsingCache(NSString *self, BOOL useCache)
 {
     static NSCache *standardizedPathCache = nil;
+    useCache = useCache && ![self hasPrefix:NSPathHome]; // the home directory can change
     NSUInteger length = [self length];
     NSString *result = nil;
     if (useCache)
@@ -175,12 +170,7 @@ static NSString *_NSStandardizePathUsingCache(NSString *self, BOOL useCache)
             return result;
         }
     }
-    NSUInteger capacity = MAX([self length], BUG_COMPLIANT_PATH_MAX);
-    unichar *buffer = alloca(capacity * sizeof(unichar));
-    [self getCharacters:buffer range:NSMakeRange(0, length)];
-    length = _NSExpandTildeInPath(buffer, length);
-
-    NSString *str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
+    NSString *str = _NSExpandTildeInPath(self);
     // as macOS: "." components go (a lone "." stays), and ".." takes the component before it in absolute paths only
     // ("/.." is "/"); a relative path keeps its ".." ("../a" names a file in the parent, not "a")
     NSArray *parts = [str pathComponents];
