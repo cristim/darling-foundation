@@ -86,8 +86,6 @@ int main(void) {
                   "a file URL is like a path", [make(code, infos[2]) localizedDescription]);
             NSString *reason = [make(code, infos[1]) localizedFailureReason], *plainReason = [plain localizedFailureReason];
             check((reason == nil) == (plainReason == nil), code, "a failure reason with a path", reason);
-            check(has([make(code, infos[3]) localizedFailureReason], @"testscheme") == has(flags, @"U"), code, "the reason names the scheme",
-                  [make(code, infos[3]) localizedFailureReason]);
             check(has(withPath, @"\u201cno such folder\u201d") == has(flags, @"F"), code, "names the folder", withPath);
             check(has(withURL, @"testscheme") == has(flags, @"U"), code, "names the scheme", withURL);
             check(has(withURL, @"\u201cpage.html\u201d") == (has(flags, @"N") || has(flags, @"U")), code, "names the file of a URL", withURL);
@@ -141,6 +139,12 @@ int main(void) {
         for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
             NSString *text = [make(words[i].code, nil) localizedDescription];
             check(has(text, words[i].word), words[i].code, "is about its code", text);
+        }
+
+        const long namedInReason[] = { 255, 258, 264, 514, 516 };
+        for (size_t i = 0; i < sizeof namedInReason / sizeof namedInReason[0]; i++) {
+            NSString *reason = [make(namedInReason[i], @{ NSFilePathErrorKey : path }) localizedFailureReason];
+            check(has(reason, quotedName), namedInReason[i], "the reason names the file", reason);
         }
 
         // A code without texts of its own is described by its number.
