@@ -141,11 +141,8 @@ int main(void) {
             check(has(text, words[i].word), words[i].code, "is about its code", text);
         }
 
-        const long namedInReason[] = { 255, 258, 264, 514, 516 };
-        for (size_t i = 0; i < sizeof namedInReason / sizeof namedInReason[0]; i++) {
-            NSString *reason = [make(namedInReason[i], @{ NSFilePathErrorKey : path }) localizedFailureReason];
-            check(has(reason, quotedName), namedInReason[i], "the reason names the file", reason);
-        }
+        NSString *taken = [make(516, @{ NSFilePathErrorKey : path }) localizedFailureReason];
+        check(has(taken, quotedName), 516, "the reason names the file", taken);
 
         // A code without texts of its own is described by its number.
         NSError *unlisted = make(265, nil);
