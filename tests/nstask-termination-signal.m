@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 /*
  * A task that a signal ended reports NSTaskTerminationReasonUncaughtSignal and
  * the number of that signal as terminationStatus; a task that exited reports

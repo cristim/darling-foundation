@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 // Copyright (C) 2026 Lubos Dolezel
 // Guest test: a fresh NSTask reports NSQualityOfServiceDefault and round-trips a set value.
 // Prints "PASS name" or "FAIL name (got 0x..)" per check; exits 1 on any failure.

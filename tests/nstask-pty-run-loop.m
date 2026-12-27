@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 /*
  * NSTask whose standard I/O is a pseudo-terminal, read from the main run loop.
  *
