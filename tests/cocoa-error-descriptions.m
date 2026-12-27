@@ -84,15 +84,24 @@ int main(void) {
             check([withPath isEqual:text] == !has(flags, @"N"), code, "is changed by a path only if it names the file", withPath);
             check([[make(code, infos[2]) localizedDescription] isEqual:withPath] || has(flags, @"U"), code,
                   "a file URL is like a path", [make(code, infos[2]) localizedDescription]);
+            NSString *reason = [make(code, infos[1]) localizedFailureReason], *plainReason = [plain localizedFailureReason];
+            check((reason == nil) == (plainReason == nil), code, "a failure reason with a path", reason);
+            check(has([make(code, infos[3]) localizedFailureReason], @"testscheme") == has(flags, @"U"), code, "the reason names the scheme",
+                  [make(code, infos[3]) localizedFailureReason]);
             check(has(withPath, @"\u201cno such folder\u201d") == has(flags, @"F"), code, "names the folder", withPath);
             check(has(withURL, @"testscheme") == has(flags, @"U"), code, "names the scheme", withURL);
             check(has(withURL, @"\u201cpage.html\u201d") == (has(flags, @"N") || has(flags, @"U")), code, "names the file of a URL", withURL);
             if ([volume length] > 0) {
                 NSString *onVolume = [make(code, infos[4]) localizedDescription];
+                NSString *volumeReason = [make(code, infos[4]) localizedFailureReason];
+                check(has(volumeReason, volume) == (has(flags, @"V") && has(flags, @"r")), code, "the reason names the volume", volumeReason);
                 check(has(onVolume, [NSString stringWithFormat:@"\u201c%@\u201d", volume]) == has(flags, @"V"), code, "names the volume", onVolume);
             }
             NSString *encoded = [make(code, infos[6]) localizedDescription];
             check(has(encoded, [NSString localizedNameOfStringEncoding:NSUTF8StringEncoding]) == has(flags, @"E"), code, "names the encoding", encoded);
+            encoded = [make(code, infos[6]) localizedFailureReason];
+            check(has(encoded, [NSString localizedNameOfStringEncoding:NSUTF8StringEncoding]) == has(flags, @"E"), code,
+                  "the reason names the encoding", encoded);
 
             // What the userInfo says itself is used as it is.
             NSString *given = [make(code, @{ NSLocalizedDescriptionKey : @"Given description" }) localizedDescription];
@@ -100,6 +109,9 @@ int main(void) {
             given = [make(code, @{ NSLocalizedFailureReasonErrorKey : @"Given reason." }) localizedFailureReason];
             check([given isEqual:@"Given reason."], code, "a given reason", given);
         }
+
+        if ([volume length] == 0)
+            printf("SKIP: /tmp has no volume name, the volume is not checked\n");
 
         // NSUserStringVariant, as a string or in an array, changes some texts.
         const struct { long code; NSString *variant; } variants[] = {
@@ -114,6 +126,21 @@ int main(void) {
             check(![one isEqual:usual] && has(one, quotedName) && filled(one), code, "a variant", one);
             check([many isEqual:one], code, "a variant in an array", many);
             check([other isEqual:usual], code, "an unknown variant", other);
+        }
+
+        NSString *folder = [make(4, @{ @"NSUserStringVariant" : @"Folder" }) localizedDescription];
+        check([folder length] > 0 && ![folder isEqual:[make(4, nil) localizedDescription]], 4, "the Folder variant without a path", folder);
+
+        // Each code has the text that is meant for it: a word of ours that others with the same forms do not have.
+        const struct { long code; NSString *word; } words[] = {
+            { 255, @"lock" }, { 257, @"read" }, { 259, @"damaged" }, { 263, @"big" }, { 264, @"encoded" }, { 513, @"write" }, { 516, @"taken" },
+            { 640, @"full" }, { 642, @"written" }, { 1590, @"more items" }, { 1580, @"fewer items" }, { 1610, @"above" }, { 1620, @"below" },
+            { 1630, @"after" }, { 1640, @"before" }, { 1660, @"more characters" }, { 1670, @"fewer characters" }, { 3841, @"version" },
+            { 3842, @"Reading" }, { 3851, @"Writing" }, { 4354, @"uploaded" }, { 4865, @"incomplete" }, { 5122, @"many people" },
+        };
+        for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
+            NSString *text = [make(words[i].code, nil) localizedDescription];
+            check(has(text, words[i].word), words[i].code, "is about its code", text);
         }
 
         // A code without texts of its own is described by its number.
