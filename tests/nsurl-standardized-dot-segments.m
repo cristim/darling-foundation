@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation
 // Copyright (C) 2026 Lubos Dolezel
 // standardizedURL results for "." and ".." segments, as observed on macOS 10.14.4.
 #import <Foundation/Foundation.h>

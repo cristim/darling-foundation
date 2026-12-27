@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation
 // Copyright (C) 2026 Darling Team
 //
 // Guest test: -[NSString commonPrefixWithString:options:]. It used to return the empty string for every input.

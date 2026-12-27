@@ -1,3 +1,4 @@
+// CFLAGS: -fno-objc-arc -framework Foundation
 // Copyright (C) 2026 Darling Team
 //
 // Guest test: NSURL placeholder allocation, standardizedURL stack normalization,

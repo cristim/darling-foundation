@@ -1,3 +1,4 @@
+// CFLAGS: -fno-objc-arc -framework Foundation
 #import <Foundation/Foundation.h>
 #undef NDEBUG
 #include <assert.h>
