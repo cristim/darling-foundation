@@ -24,7 +24,7 @@ static const struct { long code; const char *has; } codes[] = {
 
 static int checks, failures;
 
-static void check(BOOL ok, long code, const char *what, NSString *text) {
+static void expect(BOOL ok, long code, const char *what, NSString *text) {
     checks++;
     if (ok)
         return;
@@ -60,13 +60,13 @@ int main(void) {
             NSString *text = [plain localizedDescription], *number = [NSString stringWithFormat:@"%ld", code];
 
             // An own description: not empty, not the general one with the number, and not that of another code.
-            check([text length] > 0 && !has(text, number), code, "has a description", text);
-            check([seen objectForKey:text] == nil, code, "the description is of this code only", text);
+            expect([text length] > 0 && !has(text, number), code, "has a description", text);
+            expect([seen objectForKey:text] == nil, code, "the description is of this code only", text);
             [seen setObject:number forKey:text];
-            check(has(text, @"%{PROPERTY}@") == has(flags, @"P"), code, "names the property", text);
-            check(([[plain localizedFailureReason] length] > 0) == has(flags, @"r"), code, "failure reason", [plain localizedFailureReason]);
-            check(([[plain localizedRecoverySuggestion] length] > 0) == has(flags, @"s"), code, "recovery suggestion",
-                  [plain localizedRecoverySuggestion]);
+            expect(has(text, @"%{PROPERTY}@") == has(flags, @"P"), code, "names the property", text);
+            expect(([[plain localizedFailureReason] length] > 0) == has(flags, @"r"), code, "failure reason", [plain localizedFailureReason]);
+            expect(([[plain localizedRecoverySuggestion] length] > 0) == has(flags, @"s"), code, "recovery suggestion",
+                   [plain localizedRecoverySuggestion]);
 
             NSDictionary *infos[] = {
                 @{}, @{ NSFilePathErrorKey : path }, @{ NSURLErrorKey : [NSURL fileURLWithPath:path] }, @{ NSURLErrorKey : url },
@@ -75,37 +75,37 @@ int main(void) {
             };
             for (size_t k = 0; k < sizeof infos / sizeof infos[0]; k++) {
                 NSError *error = make(code, infos[k]);
-                check(filled([error localizedDescription]), code, "no placeholder is left", [error localizedDescription]);
-                check(filled([error localizedFailureReason]), code, "no placeholder is left", [error localizedFailureReason]);
+                expect(filled([error localizedDescription]), code, "no placeholder is left", [error localizedDescription]);
+                expect(filled([error localizedFailureReason]), code, "no placeholder is left", [error localizedFailureReason]);
             }
 
             NSString *withPath = [make(code, infos[1]) localizedDescription], *withURL = [make(code, infos[3]) localizedDescription];
-            check(has(withPath, quotedName) == has(flags, @"N"), code, "names the file of a path", withPath);
-            check([withPath isEqual:text] == !has(flags, @"N"), code, "is changed by a path only if it names the file", withPath);
-            check([[make(code, infos[2]) localizedDescription] isEqual:withPath] || has(flags, @"U"), code,
-                  "a file URL is like a path", [make(code, infos[2]) localizedDescription]);
+            expect(has(withPath, quotedName) == has(flags, @"N"), code, "names the file of a path", withPath);
+            expect([withPath isEqual:text] == !has(flags, @"N"), code, "is changed by a path only if it names the file", withPath);
+            expect([[make(code, infos[2]) localizedDescription] isEqual:withPath] || has(flags, @"U"), code,
+                   "a file URL is like a path", [make(code, infos[2]) localizedDescription]);
             NSString *reason = [make(code, infos[1]) localizedFailureReason], *plainReason = [plain localizedFailureReason];
-            check((reason == nil) == (plainReason == nil), code, "a failure reason with a path", reason);
-            check(has(withPath, @"\u201cno such folder\u201d") == has(flags, @"F"), code, "names the folder", withPath);
-            check(has(withURL, @"testscheme") == has(flags, @"U"), code, "names the scheme", withURL);
-            check(has(withURL, @"\u201cpage.html\u201d") == (has(flags, @"N") || has(flags, @"U")), code, "names the file of a URL", withURL);
+            expect((reason == nil) == (plainReason == nil), code, "a failure reason with a path", reason);
+            expect(has(withPath, @"\u201cno such folder\u201d") == has(flags, @"F"), code, "names the folder", withPath);
+            expect(has(withURL, @"testscheme") == has(flags, @"U"), code, "names the scheme", withURL);
+            expect(has(withURL, @"\u201cpage.html\u201d") == (has(flags, @"N") || has(flags, @"U")), code, "names the file of a URL", withURL);
             if ([volume length] > 0) {
                 NSString *onVolume = [make(code, infos[4]) localizedDescription];
                 NSString *volumeReason = [make(code, infos[4]) localizedFailureReason];
-                check(has(volumeReason, volume) == (has(flags, @"V") && has(flags, @"r")), code, "the reason names the volume", volumeReason);
-                check(has(onVolume, [NSString stringWithFormat:@"\u201c%@\u201d", volume]) == has(flags, @"V"), code, "names the volume", onVolume);
+                expect(has(volumeReason, volume) == (has(flags, @"V") && has(flags, @"r")), code, "the reason names the volume", volumeReason);
+                expect(has(onVolume, [NSString stringWithFormat:@"\u201c%@\u201d", volume]) == has(flags, @"V"), code, "names the volume", onVolume);
             }
             NSString *encoded = [make(code, infos[6]) localizedDescription];
-            check(has(encoded, [NSString localizedNameOfStringEncoding:NSUTF8StringEncoding]) == has(flags, @"E"), code, "names the encoding", encoded);
+            expect(has(encoded, [NSString localizedNameOfStringEncoding:NSUTF8StringEncoding]) == has(flags, @"E"), code, "names the encoding", encoded);
             encoded = [make(code, infos[6]) localizedFailureReason];
-            check(has(encoded, [NSString localizedNameOfStringEncoding:NSUTF8StringEncoding]) == has(flags, @"E"), code,
+            expect(has(encoded, [NSString localizedNameOfStringEncoding:NSUTF8StringEncoding]) == has(flags, @"E"), code,
                   "the reason names the encoding", encoded);
 
             // What the userInfo says itself is used as it is.
             NSString *given = [make(code, @{ NSLocalizedDescriptionKey : @"Given description" }) localizedDescription];
-            check([given isEqual:@"Given description"], code, "a given description", given);
+            expect([given isEqual:@"Given description"], code, "a given description", given);
             given = [make(code, @{ NSLocalizedFailureReasonErrorKey : @"Given reason." }) localizedFailureReason];
-            check([given isEqual:@"Given reason."], code, "a given reason", given);
+            expect([given isEqual:@"Given reason."], code, "a given reason", given);
         }
 
         if ([volume length] == 0)
@@ -121,13 +121,13 @@ int main(void) {
             NSString *one = [make(code, @{ NSFilePathErrorKey : path, @"NSUserStringVariant" : variants[i].variant }) localizedDescription];
             NSString *many = [make(code, @{ NSFilePathErrorKey : path, @"NSUserStringVariant" : @[ @"Other", variants[i].variant ] }) localizedDescription];
             NSString *other = [make(code, @{ NSFilePathErrorKey : path, @"NSUserStringVariant" : @"Other" }) localizedDescription];
-            check(![one isEqual:usual] && has(one, quotedName) && filled(one), code, "a variant", one);
-            check([many isEqual:one], code, "a variant in an array", many);
-            check([other isEqual:usual], code, "an unknown variant", other);
+            expect(![one isEqual:usual] && has(one, quotedName) && filled(one), code, "a variant", one);
+            expect([many isEqual:one], code, "a variant in an array", many);
+            expect([other isEqual:usual], code, "an unknown variant", other);
         }
 
         NSString *folder = [make(4, @{ @"NSUserStringVariant" : @"Folder" }) localizedDescription];
-        check([folder length] > 0 && ![folder isEqual:[make(4, nil) localizedDescription]], 4, "the Folder variant without a path", folder);
+        expect([folder length] > 0 && ![folder isEqual:[make(4, nil) localizedDescription]], 4, "the Folder variant without a path", folder);
 
         // Each code has the text that is meant for it: a word of ours that others with the same forms do not have.
         const struct { long code; NSString *word; } words[] = {
@@ -138,17 +138,17 @@ int main(void) {
         };
         for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
             NSString *text = [make(words[i].code, nil) localizedDescription];
-            check(has(text, words[i].word), words[i].code, "is about its code", text);
+            expect(has(text, words[i].word), words[i].code, "is about its code", text);
         }
 
         NSString *taken = [make(516, @{ NSFilePathErrorKey : path }) localizedFailureReason];
-        check(has(taken, quotedName), 516, "the reason names the file", taken);
+        expect(has(taken, quotedName), 516, "the reason names the file", taken);
 
         // A code without texts of its own is described by its number.
         NSError *unlisted = make(265, nil);
-        check(has([unlisted localizedDescription], @"265") && [unlisted localizedFailureReason] == nil, 265, "no own text", [unlisted localizedDescription]);
+        expect(has([unlisted localizedDescription], @"265") && [unlisted localizedFailureReason] == nil, 265, "no own text", [unlisted localizedDescription]);
         NSError *foreign = [NSError errorWithDomain:@"UnknownDomainForTest" code:4 userInfo:nil];
-        check(has([foreign localizedDescription], @"UnknownDomainForTest"), 4, "another domain", [foreign localizedDescription]);
+        expect(has([foreign localizedDescription], @"UnknownDomainForTest"), 4, "another domain", [foreign localizedDescription]);
     }
     printf("%d checks, %d failures\n", checks, failures);
     printf(failures ? "FAIL\n" : "PASS\n");
