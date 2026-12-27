@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // -[NSCoder decodeValueOfObjCType:at:size:]: decodes like -decodeValueOfObjCType:at:
