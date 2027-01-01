@@ -1,0 +1,17 @@
+name: thread perform probe
+on:
+  push:
+    branches: ['ci-proof/thread-perform-probe']
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          clang -w -fno-objc-arc -framework Foundation probe.m -o probe > build.log 2>&1 || { echo compile failed; exit 1; }
+          for c in finished finished-modes finished-nowait finished-retain unstarted unstarted-modes \
+                   unstarted-nowait leaving leaving-modes current current-nowait; do
+            rc=0; ./probe "$c" 2>/dev/null || rc=$?
+            echo "$c rc=$rc"
+          done
